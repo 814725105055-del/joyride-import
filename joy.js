@@ -8,7 +8,7 @@ let drag, frame, last = performance.now();
 // Keep layout coordinates separate from animated offsets so links stay clickable.
 const page = document.querySelector('.page');
 const items = [...document.querySelectorAll('nav a, footer div')].map(el =>
-  ({ el, x: 0, y: 0, vx: 0, vy: 0 }));
+  ({ el, x: 0, y: 0, vx: 0, vy: 0, angle: 0, spin: 0, pill: el.matches('a') }));
 let width, height, homeX, homeY, size, moving = false;
 function measure() {
   width = page.clientWidth;
@@ -17,9 +17,11 @@ function measure() {
   homeX = joy.offsetLeft + size / 2;
   homeY = joy.offsetTop + size / 2;
   for (const b of items) {
-    const box = b.el.getBoundingClientRect();
-    b.w = box.width / 2;
-    b.h = box.height / 2;
+    // Layout dimensions stay constant even when the pill is rotated.
+    const style = getComputedStyle(b.el);
+    b.w = parseFloat(style.width) / 2;
+    b.h = parseFloat(style.height) / 2;
+    b.arm = b.pill ? Math.max(0, b.w - b.h) : b.w;
     b.cx = b.el.offsetLeft + b.w;
     b.cy = b.el.offsetTop + b.h;
   }
@@ -34,13 +36,16 @@ const shape = [[-.32,-.33,.13],[-.16,-.15,.24],[.09,-.15,.16],
 function push(b, px, py, radius) {
   const dx = b.cx + b.x - px;
   const dy = b.cy + b.y - py;
-  const edge = dx - clamp(dx, b.w - b.h);
-  const distance = Math.hypot(edge, dy);
+  // Find the nearest point on the rotated centerline of the pill.
+  const offset = clamp(-(dx * b.cos + dy * b.sin), b.w - b.h);
+  const edgeX = dx + offset * b.cos, edgeY = dy + offset * b.sin;
+  const distance = Math.hypot(edgeX, edgeY);
   const overlap = radius + b.h - distance;
   if (overlap <= 0) return;
   // A glancing hit slides the pill sideways. A centered hit pushes straight down.
-  const nx = distance ? edge / distance : 0;
-  const ny = distance ? dy / distance : 1;
+  const nx = distance ? edgeX / distance : 0;
+  const ny = distance ? edgeY / distance : 1;
+  twist(b, offset, overlap * (ny * b.cos - nx * b.sin));
   b.x += nx * overlap;
   b.y += ny * overlap;
   const inward = Math.min(0, b.vx * nx + b.vy * ny);
@@ -48,9 +53,15 @@ function push(b, px, py, radius) {
   b.vy -= inward * ny;
 }
 
+// A push through the center has no leverage. Limit spin on very fast swipes.
+function twist(b, arm, impulse) {
+  if (b.pill) b.spin = clamp(b.spin + 40 * arm * impulse / (b.w * b.w), 4);
+}
+
 function constrain(b) {
   b.x = clamp(b.x, Math.max(0, width / 2 - b.w - 8));
-  b.y = Math.max(8 + b.h - b.cy, Math.min(height - 8 - b.h - b.cy, b.y));
+  const inset = 8 + b.h + b.arm * Math.abs(b.sin);
+  b.y = Math.max(inset - b.cy, Math.min(height - inset - b.cy, b.y));
 }
 
 function moveItems(h, contact) {
@@ -59,6 +70,10 @@ function moveItems(h, contact) {
     b.vy -= (195 * b.y + 17 * b.vy) * h;
     b.x += b.vx * h;
     b.y += b.vy * h;
+    b.spin -= (230 * b.angle + 16 * b.spin) * h;
+    b.angle = clamp(b.angle + b.spin * h, .24);
+    b.cos = Math.cos(b.angle);
+    b.sin = Math.sin(b.angle);
   }
   const angle = tilt * Math.PI / 180;
   const c = Math.cos(angle), s = Math.sin(angle);
@@ -77,10 +92,27 @@ function moveItems(h, contact) {
     let touched = false;
     for (let i = 1; i < items.length; i++) {
       const a = items[i-1], b = items[i];
-      const gap = b.cy + b.y - a.cy - a.y;
-      const overlap = a.h + b.h + .1 - gap;
-      if (overlap <= .01 || Math.abs(a.cx + a.x - b.cx - b.x) >= a.w + b.w) continue;
+      // Compare the two ends of the shared span. The lower end of a tilted
+      // button touches first and passes its momentum to the next button.
+      const ax = a.cx + a.x, bx = b.cx + b.x;
+      const left = Math.max(ax - a.arm * a.cos, bx - b.arm * b.cos);
+      const right = Math.min(ax + a.arm * a.cos, bx + b.arm * b.cos);
+      const middle = (left + right) / 2;
+      const point = left > right ? middle : a.angle > b.angle ? right : left;
+      const ra = clamp((point - ax) / a.cos, a.arm);
+      const rb = clamp((point - bx) / b.cos, b.arm);
+      const gap = b.cy + b.y + rb * b.sin - (a.cy + a.y + ra * a.sin);
+      const radius = a.h / a.cos + b.h / b.cos;
+      const dx = Math.max(0, left - right);
+      if (dx >= radius) continue;
+      const overlap = Math.sqrt(radius * radius - dx * dx) + .1 - gap;
+      if (overlap <= .01) continue;
       touched = true;
+      // Near parallel, distribute pressure across the shared face instead of
+      // flipping the force from one end to the other on every tiny rotation.
+      const load = middle + (point - middle) * Math.min(1, Math.abs(a.angle - b.angle) / .045);
+      twist(a, load - ax, -overlap / 2);
+      twist(b, load - bx, overlap / 2);
       a.y -= overlap / 2;
       b.y += overlap / 2;
       if (a.vy > b.vy) a.vy = b.vy = (a.vy + b.vy) / 2;
@@ -164,10 +196,11 @@ function draw(now) {
   }
   if (moving) {
     moving = !reduced.matches && (!!drag || Math.hypot(x, y) > 20 ||
-      items.some(b => Math.hypot(b.x, b.y, b.vx, b.vy) > .05));
+      items.some(b => Math.hypot(b.x, b.y, b.vx, b.vy, b.angle * b.w, b.spin * b.w) > .05));
     for (const b of items) {
-      if (!moving) b.x = b.y = b.vx = b.vy = 0;
+      if (!moving) b.x = b.y = b.vx = b.vy = b.angle = b.spin = 0;
       b.el.style.translate = moving ? `${b.x}px ${b.y}px` : '';
+      if (b.pill) b.el.style.rotate = moving ? `${b.angle}rad` : '';
     }
   }
   joy.style.transform = `translate(${x}px,${y}px) rotate(${tilt}deg) scale(${1+squash},${1/(1+squash)})`;
