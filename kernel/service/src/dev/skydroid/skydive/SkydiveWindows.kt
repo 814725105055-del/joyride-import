@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.Intent
 import android.os.PowerManager
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.*
 import dev.skydroid.MainActivity
 
@@ -17,6 +19,7 @@ class SkydiveWindows : AccessibilityService() {
         MainActivity.update()
     }
     override fun onUnbind(intent: Intent): Boolean {
+        dismissEndAlert()
         instance = null
         SkydiveForeground.active?.end()
         MainActivity.update()
@@ -27,6 +30,21 @@ class SkydiveWindows : AccessibilityService() {
         val active = SkydiveForeground.active ?: return
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) active.interruptInput()
         active.observe()
+    }
+
+    // The non-interactive pill outlives the foreground session.
+    private var endAlert: View? = null
+
+    internal fun dismissEndAlert() {
+        val banner = endAlert ?: return
+        endAlert = null
+        if (banner.parent != null) getSystemService(WindowManager::class.java)?.removeViewImmediate(banner)
+    }
+
+    internal fun keepEndPill(pill: View, durationMs: Long) {
+        dismissEndAlert()
+        endAlert = pill
+        pill.postDelayed({ if (endAlert === pill) dismissEndAlert() }, durationMs)
     }
 
     data class Target(val id: Int, val app: String, val keyboard: Int?, val editor: AccessibilityNodeInfo?)

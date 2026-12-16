@@ -187,6 +187,41 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         banner.dismiss()
     }
 
+    fun showEndPill(message: String): Boolean {
+        if (SkydiveWindows.instance !== ax || row.parent == null ||
+            ax.getSystemService(android.app.KeyguardManager::class.java)!!.isKeyguardLocked ||
+            !ax.getSystemService(android.os.PowerManager::class.java)!!.isInteractive) return false
+        targetChanged(false)
+        if (layer.parent != null) wm.removeViewImmediate(layer)
+        button.setOnClickListener(null)
+        button.isClickable = false
+        button.isFocusable = false
+        button.stateDescription = null
+        button.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        button.contentDescription = message
+        button.removeAllViews()
+        val icon = ax.getDrawable(R.drawable.cursor)!!.apply { setBounds(0, 0, dp(18), dp(18)) }
+        button.addView(TextView(ax).apply {
+            text = message
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(Color.WHITE)
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            setCompoundDrawables(icon, null, null, null)
+            compoundDrawablePadding = dp(7)
+            setPadding(0, dp(8), 0, dp(8))
+        }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+        button.minimumHeight = dp(48)
+        val params = row.layoutParams as WindowManager.LayoutParams
+        params.flags = (params.flags and FLAG_KEEP_SCREEN_ON.inv()) or FLAG_NOT_TOUCHABLE
+        params.height = WRAP_CONTENT
+        params.title = "Joyride session end"
+        wm.updateViewLayout(row, params)
+        ax.keepEndPill(row, 5_000L)
+        return true
+    }
+
     override fun close() {
         targetChanged(false)
         for (view in listOf(layer, row)) {

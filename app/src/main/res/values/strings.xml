@@ -22,4 +22,5 @@
     <string name="stop_session">Stop Joyride</string>
     <string name="session_active">Joyride is active</string>
     <string name="signed_in">Signed in. Close this tab and return to Joyride.</string>
+    <string name="pill_timeout">Max session length hit</string>
 </resources>

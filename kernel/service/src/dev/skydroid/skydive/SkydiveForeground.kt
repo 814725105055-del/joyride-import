@@ -54,6 +54,7 @@ class SkydiveForeground : android.app.Service() {
         val access = SkydiveWindows.instance
         if (access == null || task == null || projection == null) { stopSelf(); return START_NOT_STICKY }
         ax = access
+        ax.dismissEndAlert()
         val manager = getSystemService(NotificationManager::class.java)!!
         manager.createNotificationChannel(NotificationChannel("session", getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
@@ -74,7 +75,8 @@ class SkydiveForeground : android.app.Service() {
             val height = (540.0 * screen.height() / screen.width() / 2).toInt() * 2
             peer = SkydivePeer(this, task, projection, 540, height).also { it.start() }
             main.postDelayed(deadline, handshake.toLong())
-            main.postDelayed({ end("Session time limit reached") }, transport.getLong("skydiveCallMs"))
+            main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) },
+                transport.getLong("skydiveCallMs"))
         } catch (_: Exception) { end("Start in portrait with app control enabled") }
         return START_NOT_STICKY
     }
@@ -156,18 +158,24 @@ class SkydiveForeground : android.app.Service() {
         } catch (_: Exception) { done(false) }
     }
 
-    fun end(reason: String? = null) {
+    fun end(reason: String? = null, timedOut: Boolean = false) {
         if (active !== this) return
         active = null
         generation = -1
         main.removeCallbacksAndMessages(null)
         unregisterReceiver(locked)
         peer?.close()
-        controls?.close()
+        val pillShown = try {
+            timedOut && reason != null && controls?.showEndPill(reason) == true
+        } catch (e: RuntimeException) {
+            Log.w("Joyride", "Could not update Stop pill", e)
+            false
+        }
+        if (!pillShown) controls?.close()
         if (reason == null && count > 0) StartWidget.sessionCompleted(this)
         MainActivity.update(reason.orEmpty())
         val message = reason ?: "Session ended"
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        if (reason != null && !pillShown) Toast.makeText(this, reason, Toast.LENGTH_SHORT).show()
         Log.i("Joyride", "$message · $count usable frames · peak $peak in one second")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
