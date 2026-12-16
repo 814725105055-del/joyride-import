@@ -14,9 +14,40 @@ internal object SkydiveEditor {
         else -> false
     }
 
-    fun apply(ax: SkydiveWindows, window: Int, params: JSONObject, text: String?): Boolean {
+    // A Tab may advance the form, but must never activate Send, Go, or Done.
+    fun navigation(key: String, options: Int): Int? {
+        val action = options and EditorInfo.IME_MASK_ACTION
+        return when (key.lowercase()) {
+            "tab" -> EditorInfo.IME_ACTION_NEXT.takeIf {
+                action == it || options and EditorInfo.IME_FLAG_NAVIGATE_NEXT != 0
+            }
+            "enter", "return" -> action.takeIf {
+                options and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0 &&
+                    (it == EditorInfo.IME_ACTION_NEXT || it == EditorInfo.IME_ACTION_PREVIOUS)
+            }
+            else -> null
+        }
+    }
+
+    fun apply(ax: SkydiveWindows, target: SkydiveWindows.Target, params: JSONObject, text: String?): Boolean {
+        if (text != null && (text.isEmpty() || text.length > 8192)) return false
+        // dispatch() just rechecked the window and binding against the picture.
+        // A keyboard-only editor can accept text and explicit field navigation.
+        // There is no node to verify a selection or infer the destination of a tap.
+        if (target.input != null) {
+            if (params.optBoolean("require_selection")) return false
+            val ime = ax.inputMethod ?: return false
+            val connection = ime.currentInputConnection ?: return false
+            if (text != null) connection.commitText(text, 1, null)
+            else {
+                val info = ime.currentInputEditorInfo ?: return false
+                val action = navigation(params.getString("key"), info.imeOptions) ?: return false
+                connection.performEditorAction(action)
+            }
+            return true
+        }
         val node = ax.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        if (!node.refresh() || node.windowId != window || !node.isEnabled || !node.isFocused ||
+        if (!node.refresh() || node.windowId != target.id || !node.isEnabled || !node.isFocused ||
             !node.isEditable || node.isPassword || sensitive(node.inputType)) return false
         val ime = ax.inputMethod
         val info = ime?.currentInputEditorInfo
@@ -31,7 +62,6 @@ internal object SkydiveEditor {
             } else if (existing.isEmpty() || start != 0 || end != existing.length) return false
         }
         if (text != null) {
-            if (text.isEmpty() || text.length > 8192) return false
             if (connection != null) {
                 connection.commitText(text, 1, null)
                 return true
@@ -59,6 +89,11 @@ internal object SkydiveEditor {
             })
         }
         if (connection == null || info == null) return false
+        if (chord.equals("tab", ignoreCase = true)) {
+            val action = navigation(chord, info.imeOptions) ?: return false
+            connection.performEditorAction(action)
+            return true
+        }
         val key = chord.substringAfterLast('+').lowercase()
         val code = when (key) {
             "backspace" -> KeyEvent.KEYCODE_DEL

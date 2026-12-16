@@ -175,10 +175,10 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     } catch (error) { return fail(error); }
     finally { reading = false; }
   }
-  async function execute({command_id, frame_id, command, x, y, input_video_capture_ntp_ms: capture}, typedText, phase) {
+  async function execute({command_id, frame_id, command, x, y, input_video_capture_ntp_ms: capture}, typedText, phase, tapPicture) {
     active();
     if (acting) throw Error('A command is already pending');
-    const picture = capture === undefined ? frame : pictures.get(capture) ??
+    const picture = capture === undefined ? frame : tapPicture ?? pictures.get(capture) ??
       (edit?.stamp === capture ? edit.picture : undefined);
     if (!picture || (capture === undefined && picture.frame_id !== frame_id)) throw Error('Stale picture');
     frame_id = picture.frame_id;
@@ -230,7 +230,15 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     } catch (error) { return fail(error); }
     finally { acting = false; }
   }
-  async function dispatch(body, command_id, input_video_capture_ntp_ms) {
+  async function pause(ms) {
+    sleeping = new AbortController();
+    const {signal} = sleeping;
+    try { await timers.setTimeout(ms, undefined, {signal}); }
+    catch (error) { if (!signal.aborted) throw error; }
+    finally { sleeping = undefined; }
+    return !signal.aborted;
+  }
+  async function dispatch(body, command_id, input_video_capture_ntp_ms, tap) {
     if (stopped) return {interrupted:true};
     const source = {command_id, input_video_capture_ntp_ms};
     // Relative sleep never changes the active picture or extends the hold
@@ -242,12 +250,25 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
         events.interrupt();
         return {interrupted:true};
       }
-      sleeping = new AbortController();
-      const {signal} = sleeping;
-      try { await timers.setTimeout(body.ms, undefined, {signal}); }
-      catch (error) { if (!signal.aborted) throw error; }
-      finally { sleeping = undefined; }
-      return {interrupted:signal.aborted};
+      if (!await pause(body.ms)) return {interrupted:true};
+      if (tap && !tap.paused && tap.stamp === input_video_capture_ntp_ms && body.ms <= timing.input.doubleTapLimitMs)
+        return {tap:{...tap, paused:true}};
+      return {};
+    }
+    // Keep the spent picture private to the second half of this gesture. Never
+    // put it back in pictures, even when the peer inserts a short sleep.
+    const left = foreground && body.type === 'computer.click' && body.button === 'left';
+    if (left && tap?.stamp === input_video_capture_ntp_ms) {
+      const decoded = desktopCommand(body, cursor, frame);
+      const age = Date.now() - tap.at;
+      if (age < 0 || age > timing.input.doubleTapLimitMs) return {interrupted:true};
+      const remaining = timing.input.doubleTapGapMs - age;
+      if (remaining > 0 && !await pause(remaining)) return {interrupted:true};
+      const elapsed = Date.now() - tap.at;
+      if (elapsed < 0 || elapsed > timing.input.doubleTapLimitMs || tap.revision !== events.revision ||
+          tap.picture.input_window !== frame.input_window || tap.origin !== cursor || stopped)
+        return {interrupted:true};
+      return execute({...decoded, ...source}, undefined, undefined, tap.picture);
     }
     // Dependent editing steps may share one observation, even across
     // batches. Never reuse it for a different gesture or a second insertion.
@@ -342,6 +363,14 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     }
     const decoded = desktopCommand(body, cursor, frame);
     if (decoded.noop) return decoded;
+    if (left) {
+      const picture = pictures.get(input_video_capture_ntp_ms);
+      const revision = events.revision;
+      const result = await execute({...decoded, ...source});
+      if (!result.interrupted && revision === events.revision && Number.isSafeInteger(picture.input_window))
+        result.tap = {picture, stamp:input_video_capture_ntp_ms, revision, origin:cursor, at:Date.now()};
+      return result;
+    }
     return execute({...decoded, ...source}, undefined, drag ? 'move' : undefined);
   }
   const events = commandEvents(async (...args) => {

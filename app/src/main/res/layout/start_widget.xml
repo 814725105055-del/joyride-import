@@ -2,11 +2,13 @@
     android:id="@+id/widget_start"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:contentDescription="@string/widget_name">
+    <!-- Use the cursor's own silhouette so the launcher doesn't round off its tip. -->
     <ImageView
-        android:layout_width="48dp" android:layout_height="48dp"
-        android:layout_gravity="center" android:layoutDirection="ltr"
-        android:paddingStart="9dp" android:paddingTop="9dp"
-        android:paddingEnd="7dp" android:paddingBottom="7dp"
-        android:background="@drawable/widget_button" android:src="@drawable/cursor"
+        android:id="@android:id/background"
+        android:clipToOutline="true" android:outlineProvider="bounds"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="center" android:adjustViewBounds="true"
+        android:maxWidth="64dp" android:maxHeight="64dp"
+        android:src="@drawable/cursor"
         android:importantForAccessibility="no" />
 </FrameLayout>

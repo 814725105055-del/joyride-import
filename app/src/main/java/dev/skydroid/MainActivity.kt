@@ -5,6 +5,7 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.*
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.media.projection.MediaProjectionConfig
@@ -12,7 +13,6 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.text.InputFilter
 import android.view.*
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.animation.DecelerateInterpolator
@@ -39,11 +39,10 @@ class MainActivity : Activity() {
     private var unwrapped = false
     private var awaitingLogin = false
     private var awaitingAccess = false
-    private var fromHome = false
     private var widgetStart = false
     private var offerWidget = false
-    private var pending: String? = null
-    private var draft = ""
+    private var pendingStart = false
+    private var popup: PopupMenu? = null
     private var dialog: AlertDialog? = null
 
     override fun onCreate(state: Bundle?) {
@@ -66,9 +65,7 @@ class MainActivity : Activity() {
         unwrapped = state?.getBoolean("unwrapped") == true
         awaitingLogin = state?.getBoolean("awaitingLogin") ?: signing
         awaitingAccess = state?.getBoolean("awaitingAccess") == true
-        fromHome = state?.getBoolean("fromHome") == true
-        pending = state?.getString("pending")
-        draft = state?.getString("draft").orEmpty()
+        pendingStart = state?.getBoolean("pendingStart") == true
         widgetStart = state?.getBoolean("widgetStart") ?: isWidgetStart(intent)
         val saved = state?.getString("page")?.let(Page::valueOf)
         show(when {
@@ -87,10 +84,8 @@ class MainActivity : Activity() {
         out.putBoolean("unwrapped", (current as? WelcomeView)?.unwrapped ?: unwrapped)
         out.putBoolean("awaitingLogin", awaitingLogin)
         out.putBoolean("awaitingAccess", awaitingAccess)
-        out.putBoolean("fromHome", fromHome)
         out.putBoolean("widgetStart", widgetStart)
-        out.putString("pending", pending)
-        out.putString("draft", draft)
+        out.putBoolean("pendingStart", pendingStart)
     }
 
     private fun show(next: Page) {
@@ -110,7 +105,7 @@ class MainActivity : Activity() {
             Page.SIGN_IN -> SetupView(this, false, ::goBack, ::signIn) {}
             Page.ACCESS -> SetupView(this, true, ::goBack, ::enableAccess, ::skip)
             Page.HOME -> HomeView(this, {
-                if (live) SkydiveForeground.active?.end() else start("")
+                if (live) SkydiveForeground.active?.end() else startVoice()
             }, ::options) { browse(Uri.parse("https://discord.gg/qYBbGmwBhr")) }
         }
         pages.addView(screen, MATCH_PARENT, MATCH_PARENT)
@@ -134,8 +129,7 @@ class MainActivity : Activity() {
             Page.SIGN_IN -> { unwrapped = true; show(Page.WELCOME) }
             Page.ACCESS -> {
                 awaitingAccess = false
-                pending = null
-                if (fromHome) skip() else show(Page.SIGN_IN)
+                if (pendingStart) skip() else show(Page.SIGN_IN)
             }
             else -> Unit
         }
@@ -148,7 +142,7 @@ class MainActivity : Activity() {
         }
         if (page == Page.ACCESS && awaitingAccess && access) return finishSetup()
         if ((page == Page.ACCESS || page == Page.HOME) && !login.signedIn && !live) {
-            pending = null
+            pendingStart = false
             return show(Page.SIGN_IN)
         }
         when (val view = current) {
@@ -167,10 +161,10 @@ class MainActivity : Activity() {
                     "Enable app access", canSkip = true)
             }
             is HomeView -> {
-                if (!widgetStart && !live && pending == null && message.isEmpty() && visible?.get() === this) {
+                if (!widgetStart && !live && !pendingStart && message.isEmpty() && visible?.get() === this) {
                     offerWidget = offerWidget || StartWidget.takeOffer(this, setup)
                 }
-                view.show(live, pending != null, message, if (offerWidget) ::addWidget else null)
+                view.show(live, pendingStart, message, if (offerWidget) ::addWidget else null)
             }
         }
     }
@@ -227,18 +221,17 @@ class MainActivity : Activity() {
     }
 
     private fun skip() {
-        pending = null
+        pendingStart = false
         finishSetup()
     }
 
     private fun finishSetup() {
         awaitingAccess = false
-        fromHome = false
         setup.edit().putBoolean("finished", true).apply()
-        val task = pending
-        pending = null
+        val resumeStart = pendingStart
+        pendingStart = false
         show(Page.HOME)
-        if (task != null) start(task)
+        if (resumeStart) startVoice()
     }
 
     private fun addWidget() {
@@ -250,75 +243,41 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun options() {
-        if (live || pending != null) return
-        dialog = AlertDialog.Builder(this)
-            .setItems(arrayOf("Type a task", getString(R.string.add_widget), "App access", "Replay setup", "Sign out")) { _, which ->
-                when (which) {
-                    0 -> typeTask()
-                    1 -> addWidget()
-                    2 -> { fromHome = true; show(Page.ACCESS) }
-                    3 -> { unwrapped = false; show(Page.WELCOME) }
-                    4 -> {
-                        login.signOut()
-                        setup.edit().remove("finished").apply()
-                        message = ""
-                        draft = ""
-                        show(Page.SIGN_IN)
-                    }
-                }
-            }.show()
-    }
-
-    private fun typeTask() {
-        val input = EditText(this).apply {
-            hint = getString(R.string.task_hint)
-            filters = arrayOf(InputFilter.LengthFilter(8192))
-            setText(draft)
-            setSelection(text.length)
-            minLines = 2
-            maxLines = 6
-            gravity = Gravity.TOP
+    private fun options(anchor: View) {
+        if (live || pendingStart || popup != null) return
+        val options = PopupMenu(this, anchor, Gravity.END, 0, R.style.InstantPopupMenu)
+        options.menu.add(R.string.add_widget).setOnMenuItemClickListener {
+            addWidget()
+            true
         }
-        val pad = dp(24)
-        val form = FrameLayout(this).apply {
-            setPadding(pad, pad, pad, 0)
-            addView(input)
-        }
-        val editor = AlertDialog.Builder(this).setTitle("Type a task").setView(form)
-            .setNegativeButton("Cancel", null).setPositiveButton("Start", null).create()
-        input.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: android.text.Editable) { draft = s.toString() }
-        })
-        editor.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        editor.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        input.requestFocus()
-        editor.show()
-        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val task = input.text.toString().trim()
-            if (task.isEmpty()) input.error = "Enter a task"
-            else {
-                editor.dismiss()
-                start(task)
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            options.menu.add(R.string.replay_setup).setOnMenuItemClickListener {
+                unwrapped = false
+                show(Page.WELCOME)
+                true
             }
         }
-        dialog = editor
+        options.menu.add(R.string.sign_out).setOnMenuItemClickListener {
+            login.signOut()
+            setup.edit().remove("finished").apply()
+            message = ""
+            show(Page.SIGN_IN)
+            true
+        }
+        options.setOnDismissListener { popup = null }
+        popup = options
+        options.show()
     }
 
-    private fun start(task: String) {
-        if (page != Page.HOME || live || pending != null) return
+    private fun startVoice() {
+        if (page != Page.HOME || live || pendingStart) return
         offerWidget = false
         message = ""
         if (!login.signedIn) return show(Page.SIGN_IN)
-        pending = task
-        if (!access) {
-            fromHome = true
-            return show(Page.ACCESS)
-        }
+        pendingStart = true
+        if (!access) return show(Page.ACCESS)
         refresh()
-        if (task.isEmpty() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MICROPHONE)
         else share()
     }
@@ -330,24 +289,22 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, names: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, names, grants)
-        if (code != MICROPHONE || pending == null) return
+        if (code != MICROPHONE || !pendingStart) return
         if (grants.firstOrNull() == PackageManager.PERMISSION_GRANTED) share()
         else {
-            pending = null
-            message = "Allow microphone access or hold Start to type."
+            pendingStart = false
+            message = "Allow microphone access to start a voice session."
             refresh()
         }
     }
 
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
-        if (code != SCREEN) return
-        val task = pending ?: return
-        pending = null
+        if (code != SCREEN || !pendingStart) return
+        pendingStart = false
         if (result == RESULT_OK && data != null && access && login.signedIn && !live) {
             startForegroundService(Intent(this, SkydiveForeground::class.java)
-                .putExtra("projection", data).putExtra("task", task))
-            if (task.isNotEmpty()) draft = ""
+                .putExtra("projection", data).putExtra("task", ""))
         }
         refresh()
     }
@@ -367,14 +324,15 @@ class MainActivity : Activity() {
         refresh()
         if (widgetStart) {
             widgetStart = false
-            if (page == Page.HOME && !live && pending == null) {
+            if (page == Page.HOME && !live && !pendingStart) {
                 dialog?.dismiss()
-                start("")
+                startVoice()
             }
         }
     }
 
     override fun onPause() {
+        popup?.dismiss()
         offerWidget = false
         visible = null
         super.onPause()

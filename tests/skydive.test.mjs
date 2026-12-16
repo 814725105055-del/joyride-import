@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import timing from '../kernel/runtime/skydive/timing.json' with {type:'json'};
 import assert from 'node:assert/strict';
 import {openSkydive} from '../kernel/runtime/skydive/android.mjs';
+import {desktopInk} from '../kernel/runtime/skydive/commands.mjs';
 
 const frame = frame_id => ({frame_id, width:540, height:1212, mimeType:'image/jpeg', data:'AQ=='});
 async function setup(overrides = {}, retainDisplay = false, onLabel) {
@@ -185,6 +186,13 @@ test('stopping during a gesture suppresses the rest of its batch without replay'
 const inkText = {type:'computer.ink',tool:'text1',points:['150,240'],color:'blue',size:28,text:'391'};
 const stroke = {type:'computer.ink',tool:'pen',points:['105,90','100,95','105,100'],color:'blue',size:4};
 const clearInk = {type:'computer.annotations.clear'};
+
+test('uncolored captions use white while explicit colors, sizes and pen defaults survive', () => {
+  const text = {...inkText, color:undefined, size:50};
+  assert.deepEqual(desktopInk(text, frame(1)), {xy:[150,240],color:'white',size:50,text:'391'});
+  assert.equal(desktopInk({...text,color:'red'}, frame(1)).color, 'red');
+  assert.equal(desktopInk({...stroke,color:undefined}, frame(1)).color, 'blue');
+});
 
 test('typed foreground drawing requires an offer and keeps marks and clear in order', async () => {
   for (const ink of [true,false]) {
@@ -1554,4 +1562,92 @@ test('a fresh sample of a static screen allows new input without reviving the ol
   assert.equal(stale.results[0].code,'stale_context');
   await stream.stop();
   await assert.rejects(stream.requestKeyFrame(), /closed/);
+});
+
+test('left click pairs use one picture and acknowledge both taps, with or without a pause', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  for (const ms of [undefined, 20, 80]) {
+    const {stream,calls} = await live();
+    await stream.next({video:true});
+    const updates = [ready('aim',move(270,605)), ready('first',click)];
+    if (ms !== undefined) updates.push(ready('pause',{type:'computer.sleep',ms}));
+    updates.push(ready('second',click),ready('third',click));
+    const reply = stream.receive(commands(0,...updates));
+    await new Promise(setImmediate);
+    const taps = () => calls.filter(c => c.op === 'click');
+    assert.equal(taps().length,1);
+    if (ms !== undefined && ms < timing.input.doubleTapGapMs) {
+      t.mock.timers.tick(ms);
+      await new Promise(setImmediate);
+    }
+    const elapsed = ms !== undefined && ms < timing.input.doubleTapGapMs ? ms : 0;
+    t.mock.timers.tick(Math.max(ms ?? 0, timing.input.doubleTapGapMs)-elapsed-1);
+    await new Promise(setImmediate);
+    assert.equal(taps().length,1);
+    t.mock.timers.tick(1);
+    const {results} = await reply;
+    assert.deepEqual(results.map(r=>r.command_id),updates.map(u=>u.command_id));
+    assert.ok(results.slice(0,-1).every(r=>r.status==='succeeded'));
+    assert.equal(results.at(-1).code,'stale_context');
+    assert.equal(taps().length,2);
+    assert.deepEqual(taps()[1].params,taps()[0].params);
+    await stream.stop();
+  }
+});
+
+test('double tap stops on redirection, a window change, a late timer or a safety hold',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  for (const mode of ['redirect','window','late','safety','stop']) {
+    let n=0;
+    const {stream,calls} = await live({skydive_frame:()=>video(++n,n)});
+    await stream.next({video:true});
+    const reply = stream.receive(commands(0,ready('aim',move(50,90)),ready('one',click),ready('two',click)));
+    await new Promise(setImmediate);
+    if (mode==='redirect') stream.redirect();
+    if (mode==='window') await stream.next({video:true});
+    if (mode==='safety') await stream.receive({type:'computer.safety.started',check_id:'check'});
+    if (mode==='stop') await stream.stop();
+    t.mock.timers.tick(mode === 'late' ? timing.input.doubleTapLimitMs+1 : timing.input.doubleTapGapMs);
+    const {results}=await reply;
+    assert.deepEqual(results.map(r=>r.status),['succeeded','succeeded','skipped'],mode);
+    assert.equal(calls.filter(c=>c.op==='click').length,1,mode);
+    await stream.stop();
+  }
+});
+
+test('a spent tap cannot authorize another batch, a new target or a different button',async ()=>{
+  for (const mode of ['batch','stamp','move','button','invalid','rejected']) {
+    const {stream,calls} = await live({click:()=>mode!=='rejected'});
+    await stream.next({video:true});
+    const first = [ready('aim',move(55,88)),ready('one',click)];
+    const second = ready('two', mode==='button'?{...click,button:'right'}:
+      mode==='invalid'?{...click,x:100}:click,mode==='stamp'?2:1);
+    if (mode==='batch') {
+      await stream.receive(commands(0,...first));
+      await stream.receive(commands(1,second));
+    } else {
+      if (mode==='move') first.push(ready('move',move(70,90)));
+      await stream.receive(commands(0,...first,second));
+    }
+    assert.equal(calls.filter(c=>c.op==='click').length,1,mode);
+    await stream.stop();
+  }
+});
+
+test('long or repeated sleeps separate clicks even when their picture is the same', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  for (const delays of [[timing.input.doubleTapLimitMs+1], [40,40]]) {
+    const {stream,calls} = await live();
+    await stream.next({video:true});
+    const pauses = delays.map((ms,i) => ready('delay'+i,{type:'computer.sleep',ms}));
+    const reply = stream.receive(commands(0,ready('aim',move(20,80)),ready('one',click),...pauses,ready('two',click)));
+    for (const delay of delays) {
+      await new Promise(setImmediate);
+      t.mock.timers.tick(delay);
+    }
+    const {results} = await reply;
+    assert.equal(results.at(-1).code,'stale_context');
+    assert.equal(calls.filter(c => c.op === 'click').length,1);
+    await stream.stop();
+  }
 });

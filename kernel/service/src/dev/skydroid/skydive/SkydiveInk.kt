@@ -9,6 +9,7 @@ import android.text.TextUtils
 import android.view.View
 import org.json.JSONObject
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** Committed artwork is local to one focused window. No bitmap of the underlying app is kept. */
 internal class SkydiveInk(context: Context) : View(context) {
@@ -36,14 +37,14 @@ internal class SkydiveInk(context: Context) : View(context) {
         val size = params.getDouble("size").toFloat()
         if (!size.isFinite() || size <= 0f) return false
         val thickness = size.coerceIn(1f, 64f) * width / pictureWidth
-        val name = params.optString("color")
+        val text = params.optString("text")
+        val name = params.optString("color", if (text.isEmpty()) "blue" else "white")
         val color = when (name.lowercase()) {
             "blue" -> 0xff347aff.toInt()
             "red" -> 0xffff4451.toInt()
             "green" -> 0xff14bd79.toInt()
             else -> runCatching { Color.parseColor(name) or Color.BLACK }.getOrDefault(0xff347aff.toInt())
         }
-        val text = params.optString("text")
         val mark = if (text.isEmpty()) {
             val stroke = Path().apply {
                 moveTo(pixels[0], pixels[1])
@@ -87,22 +88,28 @@ internal class SkydiveInk(context: Context) : View(context) {
     private fun caption(text: String, x: Float, y: Float, tint: Int, size: Float): (Canvas) -> Unit {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = size.coerceIn(15*d, 32*d)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = SkydiveBubble.typeface
             color = tint
         }
-        val pad = 9*d
-        val wrap = ceil(Layout.getDesiredWidth(text, paint)).toInt().coerceIn(1, (width - 4*pad).toInt())
+        val bubble = SkydiveBubble(d, paint)
+        // Keep explicitly requested dark lettering legible.
+        if (Color.luminance(tint) < .18f) bubble.paint.color = 0xf5ffffff.toInt()
+        val margin = (8*d).roundToInt()
+        val maxWidth = (width - 2*(bubble.side + margin)).coerceAtLeast(1)
+        val wrap = ceil(Layout.getDesiredWidth(text, paint)).toInt().coerceIn(1, maxWidth)
         val lines = StaticLayout.Builder.obtain(text, 0, text.length, paint, wrap)
-            .setIncludePad(false).setMaxLines(8).setEllipsize(TextUtils.TruncateAt.END).build()
-        val left = x.coerceIn(2*pad, width - wrap - 2*pad)
-        val top = y.coerceAtMost(height - lines.height - 2*pad).coerceAtLeast(safeTop + pad)
-        val backing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (Color.luminance(tint) > .25f) 0xf5111420.toInt() else 0xfaffffff.toInt()
-        }
+            .setIncludePad(false).setLineSpacing(bubble.lineGap.toFloat(), 1f)
+            .setMaxLines(8).setEllipsize(TextUtils.TruncateAt.END).build()
+        val w = wrap + 2*bubble.side
+        val h = lines.height + bubble.top + bubble.bottom
+        val left = (x.roundToInt() - bubble.side).coerceAtMost(width - w - margin).coerceAtLeast(margin)
+        val top = (y.roundToInt() - bubble.top).coerceAtMost(height - h - margin).coerceAtLeast(ceil(safeTop).toInt())
+        bubble.fit(lines.lineCount, h)
+        bubble.setBounds(left, top, left + w, top + h)
         return { canvas ->
+            bubble.draw(canvas)
             canvas.save()
-            canvas.translate(left, top)
-            canvas.drawRoundRect(-pad, -pad, wrap+pad, lines.height+pad, pad, pad, backing)
+            canvas.translate((left + bubble.side).toFloat(), (top + bubble.top).toFloat())
             lines.draw(canvas)
             canvas.restore()
         }

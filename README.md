@@ -1,31 +1,32 @@
 # <img src="docs/icon.svg" width="40" height="40" align="absmiddle" alt=""> Joyride
 
-An experimental port of OpenAI's Skydive to Android. **[Install Here](https://github.com/turtlesoupy/skydroid/releases/latest)**
+An experimental port of OpenAI's Skydive to Android. **[Install Here](https://github.com/fundotinc/joyride/releases/latest)**
 
 [![Discord](https://img.shields.io/discord/1544483755685585028?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/qYBbGmwBhr)
 
 ![The foil pouch, Joy’s greeting, ChatGPT sign-in, app access and Start button](docs/setup.jpg)
 
-[Install the latest APK](https://github.com/turtlesoupy/skydroid/releases/latest) on an ARM64 phone running Android 14 or later. To try changes before release, build this branch with `./gradlew assembleDebug` and install `app/build/outputs/apk/debug/app-debug.apk`.
+[Install the latest APK](https://github.com/fundotinc/joyride/releases/latest) on an ARM64 phone running Android 14 or later.
 
-1. Drag the blue dot across the top of the pouch or tap the package. Meet Joy, the little pointer. Tap through the greeting or let it play.
-2. Sign in with ChatGPT in your browser, then return to Joyride.
-3. Choose **Enable app access** or **Skip for now**. In Android’s Accessibility settings, [tap **Joyride Controls** and turn on **Use Joyride Controls**](docs/controls.jpg). If you skip, Joyride asks again when you start a session.
+## How to use
 
-Tap **Start** for voice. Tap **•••** in the top right or hold **Start** to type a task, manage app access, replay setup, or sign out.
+1. Unpack the Joyride package.
+2. Sign in with ChatGPT.
+3. Tap **Enable app access**, then turn on [**Joyride Controls**](docs/controls.jpg) in Android’s Accessibility settings.
+4. Tap **Start**.
 
-To start from your home screen, tap **•••**, choose **[Add Home screen widget](docs/widget.png)** and confirm placement. On supported launchers, Joyride also offers this shortcut once after your first session if you haven’t added the widget. You can also find **Joyride → Start Joyride** (1×1) in the widget picker. The widget uses the same microphone and screen-sharing prompts as **Start**.
+To add a home screen widget, open the **•••** menu and choose [**Add Widget to Home**](docs/widget.png).
 
-Joyride streams your screen and optional microphone audio to ChatGPT over WebRTC. Android Accessibility lets it tap, swipe, type, and draw over apps. Access stays enabled until you turn it off in Settings.
-
-[Watch a typed task in Chrome on v0.1.5](docs/skydroid.gif).
+During a session, Joyride shares your screen and microphone audio with OpenAI. Tap **Stop** to end sharing.
 
 ## Develop
 
 Use JDK 21, Android SDK 37, Build Tools 37.0.0, and Node 24+. Set `JAVA_HOME` and `ANDROID_HOME`.
 
+For a debug build, run `./gradlew assembleDebug` and install `app/build/outputs/apk/debug/app-debug.apk`.
+
 ```sh
-./gradlew assembleDebug testDebugUnitTest lintRelease
+./gradlew testDebugUnitTest lintRelease
 node --test tests/*.test.mjs
 ./gradlew connectedDebugAndroidTest  # Set ANDROID_SERIAL first
 ```
@@ -40,4 +41,4 @@ Run `./scripts/release.sh` to test, sign, and verify. Attach `joyride.apk` and `
 
 ---
 
-[MIT License](LICENSE). The [nOS setup artwork and animation](app/src/main/java/dev/skydroid/art) are adapted under [Apache 2.0](app/src/main/assets/licenses/nos-setup.txt). Made by [fun.inc](https://fun.inc). Not affiliated with OpenAI.
+[MIT License](LICENSE). Made by [fun.inc](https://fun.inc/). Not affiliated with OpenAI.

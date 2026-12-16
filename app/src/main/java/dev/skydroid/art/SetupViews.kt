@@ -287,7 +287,7 @@ internal class SetupView(
     }
 }
 
-internal class HomeView(context: Context, start: () -> Unit, options: () -> Unit, discord: () -> Unit) :
+internal class HomeView(context: Context, start: () -> Unit, options: (View) -> Unit, discord: () -> Unit) :
     FrameLayout(context) {
     private val art = context.illustration(SkyView.Scene.HOME)
     private val control = FrameLayout(context)
@@ -298,7 +298,7 @@ internal class HomeView(context: Context, start: () -> Unit, options: () -> Unit
         setBackgroundResource(R.drawable.more_background)
         contentDescription = context.getString(R.string.more_options)
         filterTouchesWhenObscured = true
-        setOnClickListener { options() }
+        setOnClickListener { options(it) }
     }
     private val button = object : Button(context) {
         override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
@@ -327,7 +327,7 @@ internal class HomeView(context: Context, start: () -> Unit, options: () -> Unit
         setPadding(0, 0, 0, context.dp(32))
         filterTouchesWhenObscured = true
         setOnClickListener { start() }
-        setOnLongClickListener { options(); true }
+        setOnLongClickListener { options(menu); true }
     }
 
     init {

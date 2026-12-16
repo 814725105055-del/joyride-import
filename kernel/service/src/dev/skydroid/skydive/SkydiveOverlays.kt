@@ -5,10 +5,8 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.view.*
 import android.view.WindowManager.LayoutParams.*
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.ProgressBar
+import android.view.animation.AnimationUtils.currentAnimationTimeMillis
+import android.widget.*
 import android.content.res.ColorStateList
 import dev.skydroid.R
 import org.json.JSONObject
@@ -19,10 +17,6 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     stop: () -> Unit) : AutoCloseable {
     private val wm = ax.getSystemService(WindowManager::class.java)!!
     private fun dp(v: Int) = (v * ax.resources.displayMetrics.density).roundToInt()
-    private fun shape(fill: Int, radius: Int = 32) = GradientDrawable().apply {
-        setColor(fill)
-        cornerRadius = dp(radius).toFloat()
-    }
     private fun layout(w: Int, h: Int, flags: Int) = WindowManager.LayoutParams(w, h, TYPE_ACCESSIBILITY_OVERLAY,
         FLAG_NOT_FOCUSABLE or FLAG_LAYOUT_IN_SCREEN or flags, PixelFormat.TRANSLUCENT).apply {
         gravity = Gravity.TOP or Gravity.START
@@ -37,34 +31,24 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     private val meter = object : View(ax) {
         private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
         private val d = resources.displayMetrics.density
-        private val bars = FloatArray(VoiceSpectrum.BANDS)
-        private var active = false
+        private var voiceBars: VoiceBars? = null
+        private var heights: FloatArray? = null
 
         fun start(voice: Boolean) {
-            active = true
-            if (!voice) floatArrayOf(.25f, .55f, .95f, .55f, .25f).copyInto(bars)
+            voiceBars = if (voice) VoiceBars() else null
+            heights = voiceBars?.heights ?: floatArrayOf(.25f, .55f, .95f, .55f, .25f)
             invalidate()
         }
 
         fun level(bands: DoubleArray) {
-            if (!active) return
-            var changed = false
-            for (i in bars.indices) {
-                val value = bands[i].toFloat()
-                // Quick attack, short decay. A still meter should not force screen captures.
-                val next = maxOf(value, bars[i] * .72f - .02f)
-                if (kotlin.math.abs(next - bars[i]) >= .04f || (next == 0f && bars[i] != 0f)) {
-                    bars[i] = next
-                    changed = true
-                }
-            }
-            if (changed) invalidate()
+            if (voiceBars?.level(bands, currentAnimationTimeMillis()) == true) invalidate()
         }
 
         override fun onDraw(canvas: Canvas) {
+            if (voiceBars?.advance(currentAnimationTimeMillis()) == true) postInvalidateOnAnimation()
             canvas.translate(0f, height / 2f)
             canvas.scale(d, d)
-            if (active) {
+            heights?.let { bars ->
                 pen.color = indicatorColor
                 pen.strokeWidth = 2.5f
                 for (i in bars.indices) {
@@ -86,7 +70,9 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     }
     private val button = FrameLayout(ax).apply {
         layoutDirection = View.LAYOUT_DIRECTION_LTR
-        background = InsetDrawable(shape(0xff15151a.toInt()).apply {
+        background = InsetDrawable(GradientDrawable().apply {
+            setColor(0xff15151a.toInt())
+            cornerRadius = dp(32).toFloat()
             setStroke(dp(1), 0x55ffffff)
         }, 0, dp(6), 0, dp(6))
         setPadding(dp(17), dp(6), dp(17), dp(6))
@@ -98,23 +84,9 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         filterTouchesWhenObscured = true
         setOnClickListener { stop() }
     }
-    private val clear = TextView(ax).apply {
-        text = "×"
-        textSize = 23f
-        contentDescription = ax.getString(R.string.clear_marks)
-        gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
-        background = InsetDrawable(shape(0xf5181920.toInt()).apply {
-            setStroke(dp(1), 0x66ffffff)
-        }, dp(5))
-        filterTouchesWhenObscured = true
-        visibility = View.GONE
-        setOnClickListener { clearArt() }
-    }
     private val row = LinearLayout(ax).apply {
         gravity = Gravity.CENTER_VERTICAL
         addView(button, WRAP_CONTENT, MATCH_PARENT)
-        addView(clear, dp(48), MATCH_PARENT)
     }
     private val banner = SkydiveAnnouncement(ax, announcementMs)
     private val ink = SkydiveInk(ax)
@@ -123,6 +95,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
     private val layer = FrameLayout(ax).apply {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        clipChildren = false // The announcement draws a shadow outside its bounds.
         addView(ink, MATCH_PARENT, MATCH_PARENT)
         addView(pointer, MATCH_PARENT, MATCH_PARENT)
         addView(banner, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
@@ -145,36 +118,22 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         button.stateDescription = ax.getString(if (voice) R.string.listening else R.string.working)
         connecting.visibility = View.GONE
         meter.start(voice)
+        if (voice) pointer.greet(6_000)
     }
 
     fun level(bands: DoubleArray) = meter.level(bands)
 
-    fun announce(value: String) = banner.show(value)
+    fun dismissGreeting() = pointer.dismissGreeting()
+
+    fun announce(value: String) = banner.show(value).also { if (it) pointer.dismissGreeting() }
 
     fun draw(params: JSONObject, width: Int, height: Int): Boolean {
         if (!layer.isAttachedToWindow) return false
         if (params.optBoolean("clear")) {
-            clearArt()
+            ink.clear()
             return true
         }
-        if (!ink.add(params, width, height)) return false
-        showClear(true)
-        return true
-    }
-
-    private fun clearArt() {
-        ink.clear()
-        showClear(false)
-    }
-
-    private fun showClear(visible: Boolean) {
-        if (visible == (clear.visibility == View.VISIBLE)) return
-        clear.visibility = if (visible) View.VISIBLE else View.GONE
-        // Keep Stop centered while the row grows on one side.
-        val params = row.layoutParams as WindowManager.LayoutParams
-        val direction = if (row.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
-        params.x = if (visible) direction * dp(24) else 0
-        wm.updateViewLayout(row, params)
+        return ink.add(params, width, height).also { if (it) pointer.dismissGreeting() }
     }
 
     fun point(x: Float, y: Float, press: Boolean, travelMs: Long = 100) {
@@ -182,7 +141,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     }
 
     fun targetChanged(available: Boolean) {
-        clearArt()
+        ink.clear()
         pointer.targetChanged(available)
         banner.dismiss()
     }

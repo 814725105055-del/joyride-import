@@ -1,12 +1,16 @@
 package dev.skydroid.skydive
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import dev.skydroid.R
+import kotlin.math.roundToInt
 
 /** The cursor tip, pulse and injected touch all share the same screen coordinate.
  * Only the images move. Gesture delivery never waits for an animation. */
@@ -17,12 +21,21 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
     // A visual position only. Input authorization and gesture coordinates belong to the current window.
     private var destination: PointF? = null
     private var available = false
+    private var greeting: SkydiveAnnouncement? = null
+    private var greetingPending = false
     // The rounded tip of the rendered cursor is at (4, 4) inside its 44 dp box.
     private val cursor = ImageView(context).apply {
         setImageResource(R.drawable.cursor)
         setLayerType(LAYER_TYPE_SOFTWARE, Paint().apply {
             setShadowLayer(2.5f*d, 0f, 1f*d, 0xbd10142c.toInt())
         })
+    }
+    // Animate only rotation, around the tip. Gliding and pressing own translation and scale.
+    private val idle = CursorIdle()
+    private val rocking = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = CursorIdle.PERIOD_MS
+        repeatCount = ValueAnimator.INFINITE
+        addUpdateListener { cursor.rotation = idle.angle(it.currentPlayTime) }
     }
     private val pulse = object : View(context) {
         private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -37,11 +50,33 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
     }
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        clipChildren = false // Let the greeting's shadow extend beyond the text view.
+        // Touch coordinates and the parked cursor are measured from the left edge.
+        layoutDirection = LAYOUT_DIRECTION_LTR
         addView(pulse, (62*d).toInt(), (62*d).toInt())
         addView(cursor, (44*d).toInt(), (44*d).toInt())
         cursor.pivotX = 4 * d
         cursor.pivotY = 4 * d
         targetChanged(false)
+    }
+
+    fun greet(durationMs: Long) {
+        if (greeting != null) return
+        greeting = SkydiveAnnouncement(context, durationMs, besideCursor = true).apply {
+            // Keep the moving tip in front. A separate alpha layer would clip the soft shadow.
+            translationZ = -1f
+            forceHasOverlappingRendering(false)
+        }
+        addView(greeting, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+            leftMargin = (12*d).roundToInt()
+        })
+        greetingPending = true
+        showIfReady()
+    }
+
+    fun dismissGreeting() {
+        greetingPending = false
+        greeting?.fadeOut()
     }
 
     fun targetChanged(available: Boolean) {
@@ -51,9 +86,22 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
         if (available) {
             showIfReady()
         } else {
+            greeting?.dismiss()
             cursor.animate().cancel()
             cursor.alpha = 0f
+            stopIdle()
         }
+    }
+
+    private fun stopIdle() {
+        rocking.cancel()
+        cursor.rotation = 0f
+        idle.reset()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopIdle()
+        super.onDetachedFromWindow()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -61,18 +109,50 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
         showIfReady()
     }
 
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        val bubble = greeting ?: return
+        if (bubble.visibility == VISIBLE) {
+            // Align the middle of the bubble with Joy's eyes, including wrapped text.
+            val top = (cursor.y + 17*d - bubble.height / 2f).roundToInt()
+            bubble.offsetTopAndBottom(top - bubble.top)
+        }
+    }
+
     private fun showIfReady() {
-        if (!available || cursor.alpha != 0f || width == 0 || height == 0) return
+        if (!available || width == 0 || height == 0) return
         // Park clear of the Stop control and the center of the screen until the first move.
-        val last = destination
-        point(last?.x ?: width * .78f, last?.y ?: height * .20f)
+        if (cursor.alpha == 0f) {
+            val last = destination
+            move(last?.x ?: width * .78f, last?.y ?: height * .20f, false, 0)
+        }
+        val bubble = greeting ?: return
+        if (!isAttachedToWindow) return
+        if (!rocking.isStarted && ValueAnimator.areAnimatorsEnabled()) rocking.start()
+        if (!greetingPending) return
+        // onSizeChanged runs after measuring the children. Change the text outside that layout.
+        if (isInLayout) {
+            post { showIfReady() }
+            return
+        }
+        val params = bubble.layoutParams as LayoutParams
+        params.rightMargin = (width - cursor.x + 8*d).roundToInt()
+        greetingPending = !bubble.show(context.getString(R.string.voice_greeting))
     }
 
     fun point(x: Float, y: Float, press: Boolean = false, travelMs: Long = 100) {
         if (!available) return
+        dismissGreeting()
+        move(x, y, press, travelMs)
+    }
+
+    private fun move(x: Float, y: Float, press: Boolean, travelMs: Long) {
         val moved = destination?.equals(x, y) != true
         if (moved) destination = PointF(x, y)
         if (width == 0 || height == 0) return
+        if (rocking.isStarted && (moved || press)) {
+            idle.move(rocking.currentPlayTime, if (press) maxOf(travelMs, PRESS_MS) else travelMs)
+        }
         val left = x - cursor.pivotX
         val top = y - cursor.pivotY
         val sx = if (x + 41*d > width) -1f else 1f
@@ -102,7 +182,11 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
         pulse.animate().scaleX(1f).scaleY(1f).alpha(0f).setDuration(310).start()
         cursor.scaleX = sx * .82f
         cursor.scaleY = sy * .74f
-        cursor.animate().scaleX(sx).scaleY(sy).setDuration(190)
+        cursor.animate().scaleX(sx).scaleY(sy).setDuration(PRESS_MS)
             .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
+    }
+
+    private companion object {
+        const val PRESS_MS = 190L
     }
 }

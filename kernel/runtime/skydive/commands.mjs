@@ -37,7 +37,7 @@ export function desktopInk(command, frame) {
       throw new InvalidCommand('Invalid ink point');
     xy.push(+pair[1], +pair[2]);
   }
-  const tint = typeof color === 'string' && /^(#[\da-f]{6}|[a-z]{1,16})$/i.test(color) ? color : 'blue';
+  const tint = typeof color === 'string' && /^(#[\da-f]{6}|[a-z]{1,16})$/i.test(color) ? color : (writing ? 'white' : 'blue');
   return {xy, color:tint, size:size ?? (writing ? 24 : 4), ...(writing && {text})};
 }
 
@@ -315,6 +315,8 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding)
     busy = true;
     const results = [];
     const wheel = new Set();
+    // Only consecutive ready commands in this delivery can form a double tap.
+    let tap;
     function acknowledge(command_id, status, terminal = false) {
       const result = {command_id, status};
       if (status === 'skipped') result.code = 'stale_context';
@@ -338,6 +340,8 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding)
     try {
       for (const {id, command, stamp, terminal} of ready) {
         if (command?.type === 'computer.hold') queuedHolds.delete(id);
+        const previousTap = tap;
+        tap = undefined;
         if (!command || (started !== revision && !terminal)) {
           acknowledge(id, 'skipped');
           continue;
@@ -360,7 +364,8 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding)
           acknowledge(id, 'skipped');
           continue;
         }
-        const result = await execute(command, ++serial, stamp);
+        const result = await execute(command, ++serial, stamp, previousTap);
+        tap = result.tap;
         if (result.yielded) { await finish(id); break; }
         if (command.type === 'computer.scroll' && !result.noop) wheel.add(stamp);
         // Commit a result before attempting the next update. A later
