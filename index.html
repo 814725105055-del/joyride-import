@@ -2,8 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#37abff">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Joyride for Android</title>
   <meta name="description" content="Skydive port to Android">
   <meta property="og:type" content="website">
@@ -17,19 +16,48 @@
   <link rel="icon" href="joy.png">
   <style>
     * { box-sizing: border-box }
+    html {
+      --joy-gradient: radial-gradient(115.278% 115.278% at 23.611% -8.333%,
+        #8befff, #37abff 27%, #206df3 55%, #163daf 82%, #102578);
+      background: #102578 var(--joy-gradient) no-repeat;
+    }
     body {
       margin: 0;
       min-height: 100vh;
-      min-height: 100svh;
+      min-height: 100dvh;
     }
     .page {
       min-height: inherit;
       overflow: clip;
       display: grid;
       grid-template-rows: 1fr auto 1fr;
-      /* Launcher gradient within the visible 72-unit square, scaled to the viewport. */
-      background: radial-gradient(115.278% 115.278% at 23.611% -8.333%,
-        #8befff, #37abff 27%, #206df3 55%, #163daf 82%, #102578);
+      padding-top: env(safe-area-inset-top);
+      padding-inline: max(env(safe-area-inset-left), env(safe-area-inset-right));
+    }
+    /* iOS Safari samples the canvas above the page and shows content below
+       the viewport through its translucent toolbar. Keep scrolling in body. */
+    @supports (-webkit-touch-callout: none) and (height: 100dvh) {
+      html { background: #48b3ff; overflow: hidden }
+      body { height: 100dvh; overflow: auto }
+      body::before, body::after {
+        content: "";
+        pointer-events: none;
+        z-index: -1;
+        inset-inline: 0;
+      }
+      body::before {
+        position: fixed;
+        inset-block: 0;
+        background:
+          linear-gradient(#48b3ff, transparent 15%, transparent 80%, #102578),
+          var(--joy-gradient);
+      }
+      body::after {
+        position: absolute;
+        top: 100%;
+        height: 140px;
+        background: #102578;
+      }
     }
     footer {
       align-self: end;
