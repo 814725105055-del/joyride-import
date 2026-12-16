@@ -62,6 +62,8 @@
       border-radius: 50%;
       filter: blur(7px);
       opacity: .28;
+      /* Even a fast drag across the entire gap should fade smoothly. */
+      transition: opacity 240ms ease-out;
     }
     nav {
       order: 2;

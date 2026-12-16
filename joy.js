@@ -76,10 +76,11 @@ function draw(now) {
     }
   }
   joy.style.transform = `translate(${x}px,${y}px) rotate(${tilt}deg) scale(${1+squash},${1/(1+squash)})`;
-  const spread = 1 + clamp(y / 160, .48);
+  // Stop growing as Joy reaches the shadow, so it won't flare during a fast pull.
+  const spread = 1 + clamp(Math.min(y, 20) / 160, .48);
   shadow.style.transform = `translateX(${x * .64}px) scale(${spread})`;
-  // Keep the idle bob intact, then fade across the gap to the shadow.
-  const fade = Math.max(0, Math.min(1, (y - 10) / (32 - 10)));
+  // Center the fade on the shadow (32px gap plus half its 12px height).
+  const fade = Math.max(0, Math.min(1, (y - 20) / 36));
   shadow.style.opacity = .26 * spread * (1 - fade * fade * (3 - 2 * fade));
   if (!reduced.matches) wake();
 }
