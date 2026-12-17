@@ -16,11 +16,7 @@
   <link rel="icon" href="joy.png">
   <style>
     * { box-sizing: border-box }
-    html {
-      --joy-gradient: radial-gradient(115.278% 115.278% at 23.611% -8.333%,
-        #8befff, #37abff 27%, #206df3 55%, #163daf 82%, #102578);
-      background: #102578 var(--joy-gradient) no-repeat;
-    }
+    html { background: #000; color-scheme: dark }
     body {
       margin: 0;
       min-height: 100vh;
@@ -34,36 +30,11 @@
       padding-top: env(safe-area-inset-top);
       padding-inline: max(env(safe-area-inset-left), env(safe-area-inset-right));
     }
-    /* iOS Safari samples the canvas above the page and shows content below
-       the viewport through its translucent toolbar. Keep scrolling in body. */
-    @supports (-webkit-touch-callout: none) and (height: 100dvh) {
-      html { background: #48b3ff; overflow: hidden }
-      body { height: 100dvh; overflow: auto }
-      body::before, body::after {
-        content: "";
-        pointer-events: none;
-        z-index: -1;
-        inset-inline: 0;
-      }
-      body::before {
-        position: fixed;
-        inset-block: 0;
-        background:
-          linear-gradient(#48b3ff, transparent 15%, transparent 80%, #102578),
-          var(--joy-gradient);
-      }
-      body::after {
-        position: absolute;
-        top: 100%;
-        height: 140px;
-        background: #102578;
-      }
-    }
     footer {
       align-self: end;
       padding: 0 16px max(26px, env(safe-area-inset-bottom));
       text-align: center;
-      color: #e0e9ff;
+      color: #aaa;
       font: 400 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
     footer a { color: white; text-underline-offset: 2px }
@@ -95,7 +66,7 @@
       width: 96px;
       height: 12px;
       margin: 32px 0 40px;
-      background: #073a95;
+      background: #999;
       border-radius: 50%;
       filter: blur(7px);
       opacity: .28;
@@ -112,13 +83,13 @@
     }
     main a {
       background: white;
-      color: #111422;
+      color: #111;
       font: 650 17px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       letter-spacing: -.4px;
       text-decoration: none;
       padding: 17px clamp(18px, 6vw, 31px);
       border-radius: 99px;
-      box-shadow: 0 5px 14px #0a429524, 0 2px 3px #0a429514;
+      box-shadow: none;
       transition: transform .18s;
     }
     main a[download] {
@@ -139,7 +110,7 @@
     }
     main a:hover { transform: translateY(-2px) }
     main a:active { transform: scale(.97) }
-    :focus-visible { outline: 3px solid #112658; outline-offset: 5px }
+    :focus-visible { outline: 3px solid #fff; outline-offset: 5px }
     @media (prefers-reduced-motion: reduce) {
       a { transition: none }
     }
