@@ -38,7 +38,9 @@ export function desktopInk(command, frame) {
     xy.push(+pair[1], +pair[2]);
   }
   const tint = typeof color === 'string' && /^(#[\da-f]{6}|[a-z]{1,16})$/i.test(color) ? color : (writing ? 'white' : 'blue');
-  return {xy, color:tint, size:size ?? (writing ? 24 : 4), ...(writing && {text})};
+  // Android Color.parseColor lacks the named orange used by the desktop pen.
+  const androidTint = tint.toLowerCase() === 'orange' ? '#FF8000' : tint;
+  return {xy, color:androidTint, size:size ?? (writing ? 24 : 4), ...(writing && {text})};
 }
 
 // The wire can split a chord across batches. Keep modifiers virtual until
