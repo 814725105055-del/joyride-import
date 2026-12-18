@@ -228,11 +228,13 @@ class MainActivity : ComponentActivity() {
                         ControlsWait.Result.IDLE -> Unit
                     }
                 }
-                if (!widgetStart && !live && !pendingStart && message.isEmpty() && visible.value === this) {
+                val guide = !live && setup.getBoolean("guide", false) && message.isEmpty()
+                if (!guide && !widgetStart && !live && !pendingStart && message.isEmpty() && visible.value === this) {
                     offerWidget = offerWidget || StartWidget.takeOffer(this, setup)
                 }
                 val status = if (controlsWait.deadline != 0L) getString(R.string.controls_wait) else message
-                view.show(live, pendingStart, status, if (offerWidget) ::addWidget else null)
+                view.show(live, pendingStart, if (guide && status.isEmpty()) "Guide mode · Joy points, you tap" else status,
+                    if (offerWidget && !guide) ::addWidget else null)
             }
         }
     }
@@ -400,6 +402,16 @@ class MainActivity : ComponentActivity() {
     private fun options(anchor: View) {
         if (live || pendingStart || signing || popup != null) return
         val options = PopupMenu(this, anchor, Gravity.END, 0, R.style.InstantPopupMenu)
+        val guide = setup.getBoolean("guide", false)
+        options.menu.add("Guide mode").apply {
+            isCheckable = true
+            isChecked = guide
+            setOnMenuItemClickListener {
+                setup.edit().putBoolean("guide", !guide).apply()
+                refresh()
+                true
+            }
+        }
         options.menu.add(R.string.add_widget).setOnMenuItemClickListener {
             addWidget()
             true
