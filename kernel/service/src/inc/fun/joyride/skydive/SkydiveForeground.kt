@@ -35,6 +35,10 @@ class SkydiveForeground : android.app.Service() {
     private var controls: SkydiveOverlays? = null
     private var gesture: SkydiveGesture? = null
     private var peer: SkydivePeer? = null
+    internal var state: SessionControls? = null
+        private set
+    private var connected = false
+    private var protectedApps = emptySet<String>()
     private var target: SkydiveWindows.Target? = null
     private var serial = 0L
     private var w = 0
@@ -67,6 +71,7 @@ class SkydiveForeground : android.app.Service() {
             .setContentIntent(stop).setOngoing(true).build()
         val audio = if (task.isEmpty()) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or audio)
+        protectedApps = ProtectedApps.selected(this)
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
@@ -87,10 +92,43 @@ class SkydiveForeground : android.app.Service() {
     fun connected(voice: Boolean) {
         if (active !== this) return
         main.removeCallbacks(deadline)
+        connected = true
         controls?.connected(voice)
-        MainActivity.update(getString(if (voice) R.string.listening else R.string.working))
+        SessionHistory.begin()
+        if (voice) {
+            state = SessionControls(getSharedPreferences("setup", MODE_PRIVATE).getBoolean("guide", false))
+            publishState()
+        } else MainActivity.update(getString(R.string.working))
         observe()
         Log.i("Joyride", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
+    }
+
+    internal fun change(next: SessionControls) {
+        val old = state ?: return
+        if (active !== this || next == old || next.guide != old.guide) return
+        state = next
+        if (old.paused != next.paused) {
+            target = null
+            w = 0
+            h = 0
+            controls?.targetChanged(false)
+            interruptInput()
+        }
+        peer?.setRecording(next.recording) {
+            if (state !== next || active !== this) return@setRecording
+            observe()
+            if (active === this) publishState()
+        }
+    }
+
+    private fun publishState() {
+        val current = state ?: return
+        val message = when {
+            current.paused -> "Paused · Screen and audio sharing stopped"
+            current.muted -> "Microphone muted"
+            else -> getString(R.string.listening)
+        }
+        MainActivity.update(if (current.guide) "Guide mode · $message" else message)
     }
 
     private fun captureSize() = SkydiveVideo.captureSize(screen.width(), screen.height())
@@ -100,11 +138,24 @@ class SkydiveForeground : android.app.Service() {
         if (::screen.isInitialized) observe()
     }
 
-    fun observe() {
+    private fun protectedWindow(): Boolean = try {
+        ax.windows.any { it.root?.packageName?.toString() in protectedApps }
+    } catch (_: RuntimeException) {
+        // Stop sharing if Android cannot enumerate windows while protection is enabled.
+        true
+    }
+
+    fun observe(eventPackage: String? = null) {
         if (active !== this) return
+        if (protectedApps.isNotEmpty() && (eventPackage in protectedApps || protectedWindow())) {
+            end("Session stopped for a protected app")
+            return
+        }
+        if (state?.paused == true || !connected) return
         val bounds = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
         val resized = bounds != screen
         val next = runCatching { ax.target() }.getOrNull()
+        if (next?.app in protectedApps) return end("Session stopped for a protected app")
         if (!resized && target == next) return
         if (resized) {
             // The gesture mapper shares this Rect. Invalidate old coordinates even
@@ -151,8 +202,41 @@ class SkydiveForeground : android.app.Service() {
             return done(true)
         }
         observe()
+        if (active !== this) return done(false)
         val window = target ?: return done(false)
         if (p.optLong("input_window", -1) != generation || w == 0) return done(false)
+        when (state?.action(method)) {
+            SessionControls.Action.BLOCK -> return done(false)
+            SessionControls.Action.POINT -> {
+                val hint = when {
+                    method == "drag" -> "Swipe from here"
+                    p.optString("mouse_button") == "right" -> "Touch and hold here"
+                    else -> "Tap here"
+                }
+                return gesture!!.apply("skydive_cursor", p, w, h) { shown ->
+                    SessionHistory.record("guide", shown && controls?.announce(hint) == true)
+                    // The suggestion was shown, but no input was delivered to Android.
+                    done(false)
+                }
+            }
+            SessionControls.Action.EXPLAIN -> {
+                val hint = when {
+                    method == "type_text" -> "Enter the text yourself"
+                    p.optString("key").lowercase() in listOf("back","esc","escape","browser_back","browserback","alt+left") -> "Go back"
+                    else -> "Use your keyboard to continue"
+                }
+                SessionHistory.record("guide", controls?.announce(hint) == true)
+                return done(false)
+            }
+            SessionControls.Action.RUN, null -> Unit
+        }
+        runCommand(method, p, window) { ok ->
+            if (active === this) SessionHistory.record(method, ok)
+            done(ok)
+        }
+    }
+
+    private fun runCommand(method: String, p: JSONObject, window: SkydiveWindows.Target, done: (Boolean) -> Unit) {
         // Shortcuts and typing can start an action without moving the pointer.
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()
         try {
@@ -179,6 +263,9 @@ class SkydiveForeground : android.app.Service() {
     fun end(reason: String? = null, timedOut: Boolean = false, accessDenied: Boolean = false) {
         if (active !== this) return
         current.value = null
+        state = null
+        connected = false
+        SessionHistory.end()
         ax.clearBinding()
         generation = -1
         main.removeCallbacksAndMessages(null)

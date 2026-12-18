@@ -25,6 +25,17 @@ To add a home screen widget, open the **•••** menu and choose [**Add Widge
 
 During a session, Joyride shares your screen and microphone audio with OpenAI. Return to Joyride and tap **Stop** to end sharing. Sessions end automatically after 10 minutes.
 
+### Session controls
+
+Open **•••** before starting a session to choose **Guide mode** or **Protected apps**. These settings also apply when you start from the widget or Quick Settings.
+
+- **Guide mode** keeps the usual trip to Home at startup. During the call, Joy can point, draw and show hints. You handle taps, swipes, navigation and typing. The phone reports intercepted commands as interrupted.
+- **Protected apps** ends the session when Android accessibility reports a selected app. This is best effort: a frame can be shared before detection. Stop sharing before opening anything sensitive.
+
+During a call, return to Joyride and open **•••** to **Mute microphone** or **Pause sharing**. Muting leaves the screen and controls active. Pausing stops new screen frames, microphone audio and commands. The projection stays open and the ten-minute timer continues. **Resume sharing** preserves your mute setting.
+
+**••• → Session activity** shows up to 50 recent actions per session for the last five sessions with activity. Only relative times, action categories and outcomes are kept in memory. Clear the history there or sign out to remove it.
+
 ## Develop
 
 Use JDK 21, Android SDK 37, Build Tools 37.0.0 or 36.0.0, and Node 24+. Set `JAVA_HOME` and `ANDROID_HOME`.

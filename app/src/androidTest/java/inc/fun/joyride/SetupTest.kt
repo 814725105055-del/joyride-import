@@ -47,7 +47,7 @@ class SetupTest {
         } finally {
             if (account.getString("session", null) == "test-only") account.edit().remove("session").commit()
             val editor = setup.edit()
-            for (key in listOf("welcomed", "finished", "widget_offer")) {
+            for (key in listOf("welcomed", "finished", "widget_offer", "guide")) {
                 editor.remove(key)
                 (saved[key] as? Boolean)?.let { editor.putBoolean(key, it) }
             }
@@ -214,7 +214,8 @@ class SetupTest {
                     val list = WindowInspector.getGlobalWindowViews().asSequence()
                         .flatMap { it.descendants() }.filterIsInstance<ListView>().single { it.isShown }
                     val labels = (0 until list.count).map { (list.getItemAtPosition(it) as MenuItem).title }
-                    assertEquals(listOf("Add Widget to Home", "Add to Quick Settings", "Replay setup", "Sign out"), labels)
+                    assertEquals(listOf("Guide mode", "Protected apps", "Session activity",
+                        "Add Widget to Home", "Add to Quick Settings", "Replay setup", "Sign out"), labels)
                     val anchor = a.controls().single { it.contentDescription == "More options" }
                     val buttonPosition = IntArray(2).also(anchor::getLocationOnScreen)
                     val menuPosition = IntArray(2).also(list::getLocationOnScreen)
@@ -226,6 +227,22 @@ class SetupTest {
                 }
                 scenario.onActivity { a -> assertTrue(a.controls().any { it is WelcomeView }) }
             }
+        }
+    }
+
+    @Test fun guideModeSurvivesActivityRecreation() = withSetup(true, true, true) {
+        setup.edit().remove("guide").commit()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { a -> a.controls().single { it.contentDescription == "More options" }.performClick() }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                val list = WindowInspector.getGlobalWindowViews().asSequence()
+                    .flatMap { it.descendants() }.filterIsInstance<ListView>().single { it.isShown }
+                val row = (0 until list.count).single { (list.getItemAtPosition(it) as MenuItem).title == "Guide mode" }
+                assertTrue(list.performItemClick(list.getChildAt(row), row, list.getItemIdAtPosition(row)))
+            }
+            scenario.recreate()
+            scenario.awaitText("Guide mode · Joy points, you tap")
         }
     }
 

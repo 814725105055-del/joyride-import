@@ -28,6 +28,8 @@ import androidx.activity.ComponentActivity
 import androidx.browser.auth.AuthTabIntent
 import androidx.browser.customtabs.CustomTabsClient
 import inc.`fun`.joyride.art.*
+import inc.`fun`.joyride.skydive.ProtectedApps
+import inc.`fun`.joyride.skydive.SessionHistory
 import inc.`fun`.joyride.skydive.SkydiveForeground
 import inc.`fun`.joyride.skydive.SkydiveWindows
 import kotlinx.coroutines.*
@@ -228,11 +230,13 @@ class MainActivity : ComponentActivity() {
                         ControlsWait.Result.IDLE -> Unit
                     }
                 }
-                if (!widgetStart && !live && !pendingStart && message.isEmpty() && visible.value === this) {
+                val guide = !live && setup.getBoolean("guide", false) && message.isEmpty()
+                if (!guide && !widgetStart && !live && !pendingStart && message.isEmpty() && visible.value === this) {
                     offerWidget = offerWidget || StartWidget.takeOffer(this, setup)
                 }
                 val status = if (controlsWait.deadline != 0L) getString(R.string.controls_wait) else message
-                view.show(live, pendingStart, status, if (offerWidget) ::addWidget else null)
+                view.show(live, pendingStart, if (guide && status.isEmpty()) "Guide mode · Joy points, you tap" else status,
+                    if (offerWidget && !guide && !live) ::addWidget else null)
             }
         }
     }
@@ -398,8 +402,49 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun options(anchor: View) {
-        if (live || pendingStart || signing || popup != null) return
+        if (pendingStart || signing || popup != null) return
         val options = PopupMenu(this, anchor, Gravity.END, 0, R.style.InstantPopupMenu)
+        options.setOnDismissListener { popup = null }
+        popup = options
+        val session = SkydiveForeground.active
+        if (session != null) {
+            val state = session.state
+            if (state != null) {
+                options.menu.add(if (state.paused) "Resume sharing" else "Pause sharing").setOnMenuItemClickListener {
+                    session.change(state.copy(paused = !state.paused))
+                    true
+                }
+                if (!state.paused) {
+                    options.menu.add(if (state.muted) "Unmute microphone" else "Mute microphone").setOnMenuItemClickListener {
+                        session.change(state.copy(muted = !state.muted))
+                        true
+                    }
+                }
+            }
+            options.menu.add("Session activity").setOnMenuItemClickListener {
+                dialog = SessionHistory.show(this)
+                true
+            }
+            return options.show()
+        }
+        val guide = setup.getBoolean("guide", false)
+        options.menu.add("Guide mode").apply {
+            isCheckable = true
+            isChecked = guide
+            setOnMenuItemClickListener {
+                setup.edit().putBoolean("guide", !guide).apply()
+                refresh()
+                true
+            }
+        }
+        options.menu.add("Protected apps").setOnMenuItemClickListener {
+            dialog = ProtectedApps.show(this)
+            true
+        }
+        options.menu.add("Session activity").setOnMenuItemClickListener {
+            dialog = SessionHistory.show(this)
+            true
+        }
         options.menu.add(R.string.add_widget).setOnMenuItemClickListener {
             addWidget()
             true
@@ -419,13 +464,12 @@ class MainActivity : ComponentActivity() {
             accessDenied = false
             awaitingLogin = false
             login.signOut()
+            SessionHistory.clear()
             setup.edit().remove("finished").apply()
             message = ""
             show(Page.SIGN_IN)
             true
         }
-        options.setOnDismissListener { popup = null }
-        popup = options
         options.show()
     }
 
