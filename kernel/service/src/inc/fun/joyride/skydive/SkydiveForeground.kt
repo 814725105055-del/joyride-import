@@ -32,6 +32,7 @@ class SkydiveForeground : android.app.Service() {
     private val start = SystemClock.elapsedRealtime()
     private lateinit var ax: SkydiveWindows
     private lateinit var screen: Rect
+    private var guide = false
     private var controls: SkydiveOverlays? = null
     private var gesture: SkydiveGesture? = null
     private var peer: SkydivePeer? = null
@@ -57,6 +58,7 @@ class SkydiveForeground : android.app.Service() {
         val task = intent?.getStringExtra("task")
         val access = SkydiveWindows.instance
         if (access == null || task == null || projection == null) { stopSelf(); return START_NOT_STICKY }
+        guide = task.isEmpty() && getSharedPreferences("setup", MODE_PRIVATE).getBoolean("guide", false)
         ax = access
         ax.dismissEndAlert()
         val manager = getSystemService(NotificationManager::class.java)!!
@@ -88,7 +90,8 @@ class SkydiveForeground : android.app.Service() {
         if (active !== this) return
         main.removeCallbacks(deadline)
         controls?.connected(voice)
-        MainActivity.update(getString(if (voice) R.string.listening else R.string.working))
+        val status = getString(if (voice) R.string.listening else R.string.working)
+        MainActivity.update(if (guide) "Guide mode · $status" else status)
         observe()
         Log.i("Joyride", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
     }
@@ -153,6 +156,31 @@ class SkydiveForeground : android.app.Service() {
         observe()
         val window = target ?: return done(false)
         if (p.optLong("input_window", -1) != generation || w == 0) return done(false)
+        if (guide) when (guideAction(method)) {
+            GuideAction.BLOCK -> return done(false)
+            GuideAction.POINT -> {
+                val hint = when {
+                    method == "drag" -> "Swipe from here"
+                    p.optString("mouse_button") == "right" -> "Touch and hold here"
+                    else -> "Tap here"
+                }
+                return gesture!!.apply("skydive_cursor", p, w, h) { shown ->
+                    if (shown) controls?.announce(hint)
+                    // The user still has to act. Never acknowledge a suggestion as a delivered tap.
+                    done(false)
+                }
+            }
+            GuideAction.EXPLAIN -> {
+                val hint = when {
+                    method == "type_text" -> "Enter the text yourself"
+                    p.optString("key").lowercase() in listOf("back","esc","escape","browser_back","browserback","alt+left") -> "Go back"
+                    else -> "Use your keyboard to continue"
+                }
+                controls?.announce(hint)
+                return done(false)
+            }
+            GuideAction.SHOW -> Unit
+        }
         // Shortcuts and typing can start an action without moving the pointer.
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()
         try {
