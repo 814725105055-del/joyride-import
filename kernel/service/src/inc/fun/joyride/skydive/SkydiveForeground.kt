@@ -88,6 +88,7 @@ class SkydiveForeground : android.app.Service() {
         if (active !== this) return
         main.removeCallbacks(deadline)
         controls?.connected(voice)
+        SessionHistory.begin()
         MainActivity.update(getString(if (voice) R.string.listening else R.string.working))
         observe()
         Log.i("Joyride", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
@@ -153,6 +154,13 @@ class SkydiveForeground : android.app.Service() {
         observe()
         val window = target ?: return done(false)
         if (p.optLong("input_window", -1) != generation || w == 0) return done(false)
+        runCommand(method, p, window) { ok ->
+            if (active === this) SessionHistory.record(method, ok)
+            done(ok)
+        }
+    }
+
+    private fun runCommand(method: String, p: JSONObject, window: SkydiveWindows.Target, done: (Boolean) -> Unit) {
         // Shortcuts and typing can start an action without moving the pointer.
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()
         try {
@@ -179,6 +187,7 @@ class SkydiveForeground : android.app.Service() {
     fun end(reason: String? = null, timedOut: Boolean = false, accessDenied: Boolean = false) {
         if (active !== this) return
         current.value = null
+        SessionHistory.end()
         ax.clearBinding()
         generation = -1
         main.removeCallbacksAndMessages(null)

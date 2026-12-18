@@ -28,6 +28,7 @@ import androidx.activity.ComponentActivity
 import androidx.browser.auth.AuthTabIntent
 import androidx.browser.customtabs.CustomTabsClient
 import inc.`fun`.joyride.art.*
+import inc.`fun`.joyride.skydive.SessionHistory
 import inc.`fun`.joyride.skydive.SkydiveForeground
 import inc.`fun`.joyride.skydive.SkydiveWindows
 import kotlinx.coroutines.*
@@ -398,8 +399,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun options(anchor: View) {
-        if (live || pendingStart || signing || popup != null) return
+        if (pendingStart || signing || popup != null) return
         val options = PopupMenu(this, anchor, Gravity.END, 0, R.style.InstantPopupMenu)
+        options.setOnDismissListener { popup = null }
+        popup = options
+        options.menu.add("Session activity").setOnMenuItemClickListener {
+            dialog = SessionHistory.show(this)
+            true
+        }
+        if (live) return options.show()
         options.menu.add(R.string.add_widget).setOnMenuItemClickListener {
             addWidget()
             true
@@ -419,13 +427,12 @@ class MainActivity : ComponentActivity() {
             accessDenied = false
             awaitingLogin = false
             login.signOut()
+            SessionHistory.clear()
             setup.edit().remove("finished").apply()
             message = ""
             show(Page.SIGN_IN)
             true
         }
-        options.setOnDismissListener { popup = null }
-        popup = options
         options.show()
     }
 
