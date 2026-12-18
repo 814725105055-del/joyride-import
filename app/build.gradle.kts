@@ -7,7 +7,7 @@ android {
     dependenciesInfo { includeInApk = false }
     defaultConfig {
         applicationId = "inc.fun.joyride"
-        minSdk = 33
+        minSdk = 31
         targetSdk = 37
         versionCode = 23
         versionName = "0.1.22"
