@@ -35,6 +35,7 @@ class SkydiveForeground : android.app.Service() {
     private var controls: SkydiveOverlays? = null
     private var gesture: SkydiveGesture? = null
     private var peer: SkydivePeer? = null
+    private var protectedApps = emptySet<String>()
     private var target: SkydiveWindows.Target? = null
     private var serial = 0L
     private var w = 0
@@ -67,6 +68,7 @@ class SkydiveForeground : android.app.Service() {
             .setContentIntent(stop).setOngoing(true).build()
         val audio = if (task.isEmpty()) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or audio)
+        protectedApps = ProtectedApps.selected(this)
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
@@ -100,11 +102,23 @@ class SkydiveForeground : android.app.Service() {
         if (::screen.isInitialized) observe()
     }
 
-    fun observe() {
+    private fun protectedWindow(): Boolean = try {
+        ax.windows.any { it.root?.packageName?.toString() in protectedApps }
+    } catch (_: RuntimeException) {
+        // Stop sharing if Android cannot enumerate windows while protection is enabled.
+        true
+    }
+
+    fun observe(eventPackage: String? = null) {
         if (active !== this) return
+        if (protectedApps.isNotEmpty() && (eventPackage in protectedApps || protectedWindow())) {
+            end("Session stopped for a protected app")
+            return
+        }
         val bounds = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
         val resized = bounds != screen
         val next = runCatching { ax.target() }.getOrNull()
+        if (next?.app in protectedApps) return end("Session stopped for a protected app")
         if (!resized && target == next) return
         if (resized) {
             // The gesture mapper shares this Rect. Invalidate old coordinates even
@@ -151,6 +165,7 @@ class SkydiveForeground : android.app.Service() {
             return done(true)
         }
         observe()
+        if (active !== this) return done(false)
         val window = target ?: return done(false)
         if (p.optLong("input_window", -1) != generation || w == 0) return done(false)
         // Shortcuts and typing can start an action without moving the pointer.
