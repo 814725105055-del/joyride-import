@@ -28,6 +28,7 @@ import androidx.activity.ComponentActivity
 import androidx.browser.auth.AuthTabIntent
 import androidx.browser.customtabs.CustomTabsClient
 import inc.`fun`.joyride.art.*
+import inc.`fun`.joyride.skydive.ProtectedApps
 import inc.`fun`.joyride.skydive.SkydiveForeground
 import inc.`fun`.joyride.skydive.SkydiveWindows
 import kotlinx.coroutines.*
@@ -400,6 +401,10 @@ class MainActivity : ComponentActivity() {
     private fun options(anchor: View) {
         if (live || pendingStart || signing || popup != null) return
         val options = PopupMenu(this, anchor, Gravity.END, 0, R.style.InstantPopupMenu)
+        options.menu.add("Protected apps").setOnMenuItemClickListener {
+            dialog = ProtectedApps.show(this)
+            true
+        }
         options.menu.add(R.string.add_widget).setOnMenuItemClickListener {
             addWidget()
             true

@@ -36,7 +36,8 @@ class SkydiveWindows : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val active = SkydiveForeground.active ?: return
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) active.interruptInput()
-        active.observe()
+        active.observe(if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+            event.packageName?.toString() else null)
     }
 
     // The non-interactive pill outlives the foreground session.

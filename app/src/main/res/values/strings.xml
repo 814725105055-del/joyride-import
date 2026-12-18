@@ -45,4 +45,5 @@
     <string name="return_to_finish">Return to Joyride to finish signing in. You can close this tab.</string>
     <string name="login_cancelled">Sign-in didn’t complete. Return to Joyride to try again.</string>
     <string name="pill_timeout">Max session length hit</string>
+    <string name="protected_apps_notice">Protected apps\n\nJoyride ends the session when it detects a selected app. Your screen may be shared before detection.</string>
 </resources>
