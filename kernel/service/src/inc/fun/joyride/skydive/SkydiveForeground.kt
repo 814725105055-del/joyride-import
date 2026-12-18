@@ -35,6 +35,8 @@ class SkydiveForeground : android.app.Service() {
     private var controls: SkydiveOverlays? = null
     private var gesture: SkydiveGesture? = null
     private var peer: SkydivePeer? = null
+    internal var muted: Boolean? = null
+        private set
     private var target: SkydiveWindows.Target? = null
     private var serial = 0L
     private var w = 0
@@ -88,9 +90,19 @@ class SkydiveForeground : android.app.Service() {
         if (active !== this) return
         main.removeCallbacks(deadline)
         controls?.connected(voice)
+        if (voice) muted = false
         MainActivity.update(getString(if (voice) R.string.listening else R.string.working))
         observe()
         Log.i("Joyride", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
+    }
+
+    internal fun setMicrophoneMuted(value: Boolean) {
+        if (active !== this || muted == null || muted == value) return
+        muted = value
+        peer?.setRecording(!value) {
+            if (active !== this || muted != value) return@setRecording
+            MainActivity.update(if (value) "Microphone muted" else getString(R.string.listening))
+        }
     }
 
     private fun captureSize() = SkydiveVideo.captureSize(screen.width(), screen.height())
