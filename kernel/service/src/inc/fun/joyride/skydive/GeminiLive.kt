@@ -41,6 +41,8 @@ internal class GeminiLive(
     @Volatile var ready = false
         private set
     private var working: Attempt? = null
+    /** The model that accepted the session, or null before that. */
+    val model: String? get() = working?.model
     private var handle: String? = null
     private var reconnects = 0
     private val sender = Executors.newSingleThreadExecutor { Thread(it, "Gemini-send") }

@@ -80,10 +80,7 @@ class SkydiveForeground : android.app.Service() {
         ax.dismissEndAlert()
         val manager = getSystemService(NotificationManager::class.java)!!
         manager.createNotificationChannel(NotificationChannel("session", getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW))
-        val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
-        val note = Notification.Builder(this, "session").setSmallIcon(R.drawable.notification_cursor)
-            .setContentTitle(getString(R.string.session_active)).setContentText("Tap to stop the microphone and control")
-            .setContentIntent(stop).setOngoing(true).build()
+        val note = notification("Tap to stop the microphone and control")
         startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
@@ -102,6 +99,19 @@ class SkydiveForeground : android.app.Service() {
         return START_NOT_STICKY
     }
 
+    private fun notification(text: String): Notification {
+        val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, "session").setSmallIcon(R.drawable.notification_cursor)
+            .setContentTitle(getString(R.string.session_active)).setContentText(text.take(120))
+            .setContentIntent(stop).setOngoing(true).setOnlyAlertOnce(true).build()
+    }
+
+    /** Shows what Gemini is doing in the notification, so a problem can be seen without a computer. */
+    private fun status(text: String) {
+        if (active !== this) return
+        getSystemService(NotificationManager::class.java)?.notify(1, notification(text))
+    }
+
     private val listener = object : GeminiLive.Listener {
         override fun ready() { main.post { connected() } }
         override fun audio(pcm: ByteArray) { this@SkydiveForeground.audio?.enqueue(pcm) }
@@ -118,6 +128,7 @@ class SkydiveForeground : android.app.Service() {
         main.removeCallbacks(deadline)
         controls?.connected(true)
         MainActivity.update(getString(R.string.listening))
+        status("Connected: ${gemini?.model ?: "?"}")
         audio = LiveAudio({ chunk, n -> gemini?.sendAudio(chunk, n) }, { why -> main.post { end(why) } }).also { it.start() }
         observe()
         main.post(ticker)
@@ -173,8 +184,10 @@ class SkydiveForeground : android.app.Service() {
     }
 
     /** Run one Gemini tool call and answer with what actually happened. */
-    private fun runTool(name: String, a: JSONObject, reply: (String) -> Unit) {
+    private fun runTool(name: String, a: JSONObject, send: (String) -> Unit) {
         observe()
+        status("Gemini asked: $name ${a.toString().take(60)}")
+        val reply: (String) -> Unit = { text -> status("$name: $text"); send(text) }
         if (++actions > 200) return reply("FAILED: Action limit for one session reached. Tell the user.")
         // Wait for the app to react, then send a fresh screenshot before answering so Gemini can verify.
         fun finish(ok: Boolean, what: String) {
