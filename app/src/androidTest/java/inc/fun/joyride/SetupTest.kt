@@ -89,12 +89,12 @@ class SetupTest {
                 return Rect(0, lastBaseline, view.width, view.height).also { offsetDescendantRectToMyCoords(view, it) }
             }
             val welcome = WelcomeView(context, false) {}
-            val signIn = SetupView(context, false, {}, {}, {}).apply { show("ChatGPT", "", "Sign in with ChatGPT") }
+            val signIn = SetupView(context, false, {}, {}, {}).apply { show("ChatGPT", "", "Add Gemini API key") }
             val access = SetupView(context, true, {}, {}, {}).apply { show("Apps", "", "Enable app access", true) }
             val home = HomeView(context, {}, {}, {})
             val next = welcome.footer("Next")
             assertEquals(height - context.dp(24), next.bottom)
-            assertEquals(next, signIn.footer("Sign in with ChatGPT"))
+            assertEquals(next, signIn.footer("Add Gemini API key"))
             assertEquals(next, access.footer("Skip for now"))
             assertEquals(welcome.footer("Drag the blue dot to open the package").top,
                 home.footer(context.getString(R.string.home_credit)).top)
@@ -108,7 +108,7 @@ class SetupTest {
                 override fun startActivity(intent: Intent) { opened = intent }
             }
             val credit = HomeView(host, {}, {}, {}).descendants().filterIsInstance<TextView>()
-                .single { it.text.toString() == "An experiment by fun.inc\nNot affiliated with OpenAI" }
+                .single { it.text.toString() == "An experiment by fun.inc\nNot affiliated with OpenAI or Google" }
             val text = credit.text as Spanned
             val link = credit.urls.single()
             assertEquals("fun.inc", text.toString().substring(text.getSpanStart(link), text.getSpanEnd(link)))
@@ -136,11 +136,11 @@ class SetupTest {
                 assertEquals(sentence.length, text.getSpanEnd(glow))
                 a.button("Next").performClick()
                 // The sign-in page enters immediately instead of waiting for another GL animation.
-                assertTrue(a.button("Sign in with ChatGPT").isShown)
+                assertTrue(a.button("Add Gemini API key").isShown)
             }
-            scenario.awaitText("I'm powered by ChatGPT")
-            scenario.awaitText("While in use, Joyride shares microphone and screen input with ChatGPT.")
-            scenario.awaitText("Sign in with ChatGPT")
+            scenario.awaitText("I run on your Gemini key")
+            scenario.awaitText("Paste your own Gemini API key. While a session runs, Joyride sends your microphone audio and screenshots to Google Gemini using that key. The key stays encrypted on this phone.")
+            scenario.awaitText("Add Gemini API key")
             scenario.onActivity { a ->
                 val signIn = a.controls().filterIsInstance<SetupView>().single()
                 assertEquals(1, signIn.descendants().filterIsInstance<Button>().count { it.isShown })

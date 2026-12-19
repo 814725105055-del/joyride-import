@@ -6,7 +6,7 @@ An experimental port of OpenAI's Skydive to Android. **[Install Here](https://gi
 
 https://github.com/user-attachments/assets/b813320c-8d24-4f45-96f4-c1636f3f0c61
 
-[Install the latest APK](https://github.com/fundotinc/joyride/releases/latest) on an ARM32 (armeabi-v7a) or ARM64 phone running Android 13 or later.
+[Install the latest APK](https://github.com/fundotinc/joyride/releases/latest) on an ARM32 or ARM64 phone running Android 13 or later. This fork needs no account: paste your own Gemini API key on first start.
 
 ## How to use
 
@@ -23,17 +23,16 @@ During a session, Joyride shares your screen and microphone audio with OpenAI. R
 
 ## Develop
 
-Use JDK 21, Android SDK 37, Build Tools 37.0.0 or 36.0.0, and Node 24+. Set `JAVA_HOME` and `ANDROID_HOME`.
+Use JDK 21, Android SDK 37, Build Tools 37.0.0 or 36.0.0. Set `JAVA_HOME` and `ANDROID_HOME`.
 
 For a debug build, run `./gradlew assembleDebug` and install `app/build/outputs/apk/debug/app-debug.apk`.
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease
-node --test tests/*.test.mjs
 ./gradlew connectedDebugAndroidTest  # Set ANDROID_SERIAL first
 ```
 
-The [device benchmark](docs/benchmark.md) runs locally without a ChatGPT account.
+The [device benchmark](docs/benchmark.md) is from the original ChatGPT-based Joyride and no longer applies to this Gemini fork.
 
 ## Release
 

@@ -12,7 +12,7 @@ android {
         versionCode = 23
         versionName = "0.1.22"
         // 32-bit port: armeabi-v7a for 32-bit phones, arm64-v8a kept so the same APK still runs on 64-bit phones.
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+        // No native libraries are left, so the same APK runs on 32-bit and 64-bit phones.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets.named("main") {
@@ -46,10 +46,7 @@ android {
 
 dependencies {
     implementation("androidx.activity:activity:1.13.0")
-    implementation("androidx.browser:browser:1.10.0")
-    implementation("io.github.dokar3:quickjs-kt-android:1.0.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("io.github.webrtc-sdk:android:150.7871.10")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     testImplementation("junit:junit:4.13.2")

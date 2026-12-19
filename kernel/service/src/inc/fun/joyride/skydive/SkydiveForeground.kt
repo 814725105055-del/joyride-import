@@ -10,6 +10,7 @@ import android.os.*
 import android.util.Log
 import android.view.WindowManager
 import android.widget.Toast
+import inc.`fun`.joyride.ApiKeyStore
 import inc.`fun`.joyride.MainActivity
 import inc.`fun`.joyride.R
 import inc.`fun`.joyride.StartWidget
@@ -17,56 +18,73 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 
+/**
+ * A voice session with Gemini Live using the user's own API key. Gemini hears the microphone, sees a small screenshot
+ * every couple of seconds and calls tools; this service runs those tools through the accessibility layer.
+ */
 class SkydiveForeground : android.app.Service() {
     companion object {
         private val current = MutableStateFlow<SkydiveForeground?>(null)
         val session = current.asStateFlow()
         val active get() = current.value
+        private const val FRAME_EVERY_MS = 2000L
+        private const val MAX_FRAME_AGE_MS = 15_000L
     }
     private val main = Handler(Looper.getMainLooper())
     private val timing by lazy { JSONObject(assets.open("skydive/timing.json").bufferedReader()
         .use { it.readText() }) }
     private val transport get() = timing.getJSONObject("transport")
-    val handshake get() = transport.getInt("skydiveHandshakeMs")
+    private val handshake get() = transport.getInt("skydiveHandshakeMs")
     private val deadline = Runnable { end("Connection timed out") }
     private val start = SystemClock.elapsedRealtime()
     private lateinit var ax: SkydiveWindows
     private lateinit var screen: Rect
     private var controls: SkydiveOverlays? = null
     private var gesture: SkydiveGesture? = null
-    private var peer: SkydivePeer? = null
+    private var gemini: GeminiLive? = null
+    private var audio: LiveAudio? = null
     private var target: SkydiveWindows.Target? = null
     private var serial = 0L
-    private var w = 0
-    private var h = 0
-    private var count = 0
-    // Use the encoder clock. Main-thread delivery can batch several callbacks.
-    private var secondStart = 0L
-    private var inSecond = 0
-    private var peak = 0
+    private var connectedAt = 0L
+    private var frameAt = 0L
+    private var frameLandscape = false
+    private var capturing = false
+    private var actions = 0
     @Volatile var generation = -1L
         private set
     private val locked = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = end("Screen locked")
     }
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (active !== this@SkydiveForeground || connectedAt == 0L) return
+            sendFrame()
+            main.postDelayed(this, FRAME_EVERY_MS)
+        }
+    }
+
     override fun onBind(intent: Intent?) = null
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop") { end(); stopSelf(); return START_NOT_STICKY }
         if (active != null) return START_NOT_STICKY
-        val projection = intent?.getParcelableExtra("projection", Intent::class.java)
-        val task = intent?.getStringExtra("task")
         val access = SkydiveWindows.instance
-        if (access == null || task == null || projection == null) { stopSelf(); return START_NOT_STICKY }
+        val keys = ApiKeyStore(this)
+        val apiKey = keys.read()
+        if (access == null || apiKey == null) {
+            if (apiKey == null) MainActivity.update("Add your Gemini API key in Joyride options.")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         ax = access
         ax.dismissEndAlert()
         val manager = getSystemService(NotificationManager::class.java)!!
         manager.createNotificationChannel(NotificationChannel("session", getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
         val note = Notification.Builder(this, "session").setSmallIcon(R.drawable.notification_cursor)
-            .setContentTitle(getString(R.string.session_active)).setContentText("Tap to stop sharing and control")
+            .setContentTitle(getString(R.string.session_active)).setContentText("Tap to stop the microphone and control")
             .setContentIntent(stop).setOngoing(true).build()
-        val audio = if (task.isEmpty()) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-        startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or audio)
+        startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
@@ -76,24 +94,37 @@ class SkydiveForeground : android.app.Service() {
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
             check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
-            peer = SkydivePeer(this, task, projection, captureSize()).also { it.start() }
+            val model = keys.model()
+            gemini = GeminiLive(apiKey, model, LiveTools.instruction,
+                LiveTools.declarations(blocking = model.startsWith("gemini-3.8-live") && !model.contains("extended")),
+                listener).also { it.start() }
             main.postDelayed(deadline, handshake.toLong())
-            main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) },
-                transport.getLong("skydiveCallMs"))
-        } catch (_: Exception) { end("Could not start screen sharing. Check app control and try again.") }
+            main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) }, transport.getLong("skydiveCallMs"))
+        } catch (_: Exception) { end("Could not start. Check app control and try again.") }
         return START_NOT_STICKY
     }
 
-    fun connected(voice: Boolean) {
-        if (active !== this) return
-        main.removeCallbacks(deadline)
-        controls?.connected(voice)
-        MainActivity.update(getString(if (voice) R.string.listening else R.string.working))
-        observe()
-        Log.i("Joyride", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
+    private val listener = object : GeminiLive.Listener {
+        override fun ready() { main.post { connected() } }
+        override fun audio(pcm: ByteArray) { this@SkydiveForeground.audio?.enqueue(pcm) }
+        override fun interrupted() { this@SkydiveForeground.audio?.interrupt() }
+        override fun toolCall(id: String, name: String, args: JSONObject) {
+            main.post { if (active === this@SkydiveForeground) runTool(name, args) { gemini?.respond(id, name, it) } }
+        }
+        override fun ended(reason: String?) { main.post { end(reason) } }
     }
 
-    private fun captureSize() = SkydiveVideo.captureSize(screen.width(), screen.height())
+    private fun connected() {
+        if (active !== this || connectedAt != 0L) return
+        connectedAt = SystemClock.elapsedRealtime()
+        main.removeCallbacks(deadline)
+        controls?.connected(true)
+        MainActivity.update(getString(R.string.listening))
+        audio = LiveAudio({ chunk, n -> gemini?.sendAudio(chunk, n) }, { why -> main.post { end(why) } }).also { it.start() }
+        observe()
+        main.post(ticker)
+        Log.i("Joyride", "Connected in ${SystemClock.elapsedRealtime() - start} ms")
+    }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -106,14 +137,8 @@ class SkydiveForeground : android.app.Service() {
         val resized = bounds != screen
         val next = runCatching { ax.target() }.getOrNull()
         if (!resized && target == next) return
-        if (resized) {
-            // The gesture mapper shares this Rect. Invalidate old coordinates even
-            // when the same app and focused view survive rotation.
-            screen.set(bounds)
-            w = 0
-            h = 0
-            peer?.resize(captureSize())
-        }
+        // The gesture mapper shares this Rect. Invalidate old coordinates after rotation.
+        if (resized) { screen.set(bounds); frameAt = 0L }
         controls?.targetChanged(next != null)
         target = next
         interruptInput()
@@ -122,69 +147,120 @@ class SkydiveForeground : android.app.Service() {
     fun interruptInput() {
         generation = if (target == null) -1L else ++serial
         gesture?.cancel()
-        peer?.interrupt()
     }
 
-    fun frame(epoch: Long, stamp: Long, width: Int, height: Int): Boolean {
-        if (active !== this || epoch != generation || epoch < 0) return false
-        // The encoder can still have a picture from the previous orientation queued.
-        if ((width > height) != (screen.width() > screen.height())) return false
-        if (w != 0 && (w != width || h != height)) {
-            end("Video resolution changed")
-            return false
-        }
-        w = width
-        h = height
-        if (stamp - secondStart >= 1000) {
-            secondStart = stamp
-            inSecond = 0
-        }
-        peak = maxOf(peak, ++inSecond)
-        if (++count == 1) Log.i("Joyride", "First picture ${w}x$h in ${SystemClock.elapsedRealtime()-start} ms")
-        return true
-    }
-
-    fun dispatch(method: String, p: JSONObject, done: (Boolean) -> Unit) {
-        if (active !== this) return done(false)
-        if (method == "drag" && p.optString("phase") == "cancel") {
-            gesture?.cancel(p.optLong("gesture_id", -1))
-            return done(true)
-        }
+    /**
+     * Send one screenshot to Gemini. Nothing is sent while no ordinary app window can be controlled, which covers the
+     * lock screen, password fields and Android permission dialogs.
+     */
+    private fun sendFrame(done: (Boolean) -> Unit = {}) {
+        if (active !== this || capturing) return done(false)
         observe()
-        val window = target ?: return done(false)
-        if (p.optLong("input_window", -1) != generation || w == 0) return done(false)
-        // Shortcuts and typing can start an action without moving the pointer.
-        if (method == "press_key" || method == "type_text") controls?.dismissGreeting()
-        try {
-            when (method) {
-                "skydive_label" -> done(controls?.announce(p.getString("text")) == true)
-                "skydive_ink" -> done(controls?.draw(p, w, h) == true)
-                "type_text" -> done(SkydiveEditor.apply(ax, window, p, p.getString("text")))
-                "press_key" -> done(when (p.getString("key").lowercase()) {
-                    "back","esc","escape","browser_back","browserback","alt+left" ->
-                        ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-                    "spotlight" -> {
-                        val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
-                        val pkg = home?.activityInfo?.packageName ?: return done(false)
-                        ax.startActivity(Intent(Intent.ACTION_ALL_APPS).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        true
-                    }
-                    else -> SkydiveEditor.apply(ax, window, p, null)
-                })
-                else -> gesture!!.apply(method, p, w, h, done)
+        if (target == null) return done(false)
+        capturing = true
+        LiveScreen.capture(ax) { jpeg, landscape ->
+            main.post {
+                capturing = false
+                if (active !== this) return@post done(false)
+                if (jpeg != null && target != null) {
+                    gemini?.sendImage(jpeg)
+                    frameAt = SystemClock.elapsedRealtime()
+                    frameLandscape = landscape
+                }
+                done(jpeg != null)
             }
-        } catch (_: Exception) { done(false) }
+        }
     }
 
-    fun end(reason: String? = null, timedOut: Boolean = false, accessDenied: Boolean = false) {
+    /** Run one Gemini tool call and answer with what actually happened. */
+    private fun runTool(name: String, a: JSONObject, reply: (String) -> Unit) {
+        observe()
+        if (++actions > 200) return reply("FAILED: Action limit for one session reached. Tell the user.")
+        // Wait for the app to react, then send a fresh screenshot before answering so Gemini can verify.
+        fun finish(ok: Boolean, what: String) {
+            main.postDelayed({ sendFrame {
+                reply(if (ok) "OK: $what. A new screenshot was sent; check it before you confirm."
+                      else "FAILED: $what. A new screenshot was sent.")
+            } }, 800)
+        }
+        fun frameProblem(): String? {
+            if (SystemClock.elapsedRealtime() - frameAt > MAX_FRAME_AGE_MS) return "No recent screenshot yet. Wait a moment and look again."
+            if (frameLandscape != (screen.width() > screen.height())) return "The screen rotated since the last screenshot. Wait for a new one."
+            return null
+        }
+        try {
+            when (name) {
+                "open_app" -> {
+                    val app = LiveLogic.bestApp(a.optString("name"), LiveTools.launchable(this))
+                    val intent = app?.let { packageManager.getLaunchIntentForPackage(it.second) }
+                    if (app == null || intent == null) return finish(false, "No installed app matches \"${a.optString("name")}\"")
+                    ax.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    finish(true, "Opened ${app.first}")
+                }
+                "press_key" -> {
+                    val key = a.optString("key").trim().lowercase()
+                    if (!LiveLogic.allowedKey(key)) return reply("FAILED: Unknown key \"$key\".")
+                    val global = when (key) {
+                        "back", "esc", "escape" -> AccessibilityService.GLOBAL_ACTION_BACK
+                        "home" -> AccessibilityService.GLOBAL_ACTION_HOME
+                        "recents" -> AccessibilityService.GLOBAL_ACTION_RECENTS
+                        "notifications" -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+                        else -> null
+                    }
+                    if (global != null) return finish(ax.performGlobalAction(global), "Pressed $key")
+                    val window = target ?: return reply(blocked())
+                    finish(SkydiveEditor.apply(ax, window, JSONObject().put("key", key), null), "Pressed $key")
+                }
+                "type_text" -> {
+                    val window = target ?: return reply(blocked())
+                    val text = a.optString("text")
+                    if (a.optBoolean("replace_all")) SkydiveEditor.apply(ax, window, JSONObject().put("key", "ctrl+a"), null)
+                    finish(SkydiveEditor.apply(ax, window, JSONObject(), text),
+                        "Typed ${text.length} characters into the focused field")
+                }
+                "tap", "long_press" -> {
+                    if (target == null) return reply(blocked())
+                    frameProblem()?.let { return reply("FAILED: $it") }
+                    val x = LiveLogic.clamp(a.optInt("x", -1)); val y = LiveLogic.clamp(a.optInt("y", -1))
+                    if (a.optInt("x", -1) !in 0..1000 || a.optInt("y", -1) !in 0..1000) return reply("FAILED: x and y must be 0 to 1000.")
+                    val p = JSONObject().put("x", x).put("y", y)
+                    if (name == "long_press") p.put("mouse_button", "right")
+                    gesture!!.apply("click", p, 1000, 1000) { ok -> main.post { finish(ok, "${if (name == "tap") "Tapped" else "Long-pressed"} at ($x, $y)") } }
+                }
+                "swipe", "scroll" -> {
+                    if (target == null) return reply(blocked())
+                    frameProblem()?.let { return reply("FAILED: $it") }
+                    val path = if (name == "scroll") LiveLogic.scrollPath(a.optString("direction"))
+                        else intArrayOf(a.optInt("from_x", -1), a.optInt("from_y", -1), a.optInt("to_x", -1), a.optInt("to_y", -1))
+                    if (path == null || path.any { it !in 0..1000 }) return reply("FAILED: Invalid swipe or scroll arguments.")
+                    val p = JSONObject().put("from_x", LiveLogic.clamp(path[0])).put("from_y", LiveLogic.clamp(path[1]))
+                        .put("to_x", LiveLogic.clamp(path[2])).put("to_y", LiveLogic.clamp(path[3]))
+                    gesture!!.apply("drag", p, 1000, 1000) { ok -> main.post { finish(ok, if (name == "scroll") "Scrolled ${a.optString("direction")}" else "Swiped") } }
+                }
+                "wait" -> {
+                    val seconds = a.optInt("seconds", 1).coerceIn(1, 10)
+                    main.postDelayed({ finish(true, "Waited $seconds seconds") }, seconds * 1000L)
+                }
+                else -> reply("FAILED: Unknown tool $name.")
+            }
+        } catch (e: Exception) {
+            Log.w("Joyride", "Tool $name failed: ${e.javaClass.simpleName}")
+            reply("FAILED: Android could not run $name.")
+        }
+    }
+
+    private fun blocked() = "FAILED: No controllable window. The screen may be locked, a password field or Android permission dialog is showing, or Joyride is in front. Ask the user to handle it or open an app."
+
+    fun end(reason: String? = null, timedOut: Boolean = false) {
         if (active !== this) return
         current.value = null
         ax.clearBinding()
         generation = -1
         main.removeCallbacksAndMessages(null)
         gesture?.cancel()
-        unregisterReceiver(locked)
-        peer?.close()
+        runCatching { unregisterReceiver(locked) }
+        gemini?.close()
+        audio?.close()
         val pillShown = try {
             timedOut && reason != null && controls?.showEndPill(reason) == true
         } catch (e: RuntimeException) {
@@ -193,24 +269,13 @@ class SkydiveForeground : android.app.Service() {
         }
         if (!pillShown) controls?.close()
         StartWidget.refresh(this)
-        if (reason == null && count > 0) StartWidget.sessionCompleted(this)
-        if (accessDenied) {
-            MainActivity.skydiveDenied()
-            // We sent the user home for startup. Don't interrupt another app
-            // if they moved on while waiting for the server.
-            runCatching {
-                val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                val launcher = packageManager.resolveActivity(home, 0)?.activityInfo?.packageName
-                if (launcher != null && ax.target()?.app == launcher) {
-                    ax.startActivity(Intent(ax, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            }.onFailure { Log.w("Joyride", "Could not return to Joyride") }
-        } else MainActivity.update(reason.orEmpty())
-        val message = reason ?: "Session ended"
-        if (reason != null && !pillShown && !accessDenied) Toast.makeText(this, reason, Toast.LENGTH_SHORT).show()
-        Log.i("Joyride", "$message · $count usable frames · peak $peak in one second")
+        if (reason == null && connectedAt != 0L) StartWidget.sessionCompleted(this)
+        MainActivity.update(reason.orEmpty())
+        if (reason != null && !pillShown) Toast.makeText(this, reason, Toast.LENGTH_SHORT).show()
+        Log.i("Joyride", "${reason ?: "Session ended"} · $actions actions")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
+
     override fun onDestroy() { end(); super.onDestroy() }
 }

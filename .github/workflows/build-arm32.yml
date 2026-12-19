@@ -29,9 +29,11 @@ jobs:
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           echo "== native libraries in the APK =="
-          unzip -l "$APK" | awk '{print $4}' | grep '^lib/' | sort | tee libs.txt
-          grep -q '^lib/armeabi-v7a/.*webrtc\|^lib/armeabi-v7a/libjingle' libs.txt || { echo "ERROR: WebRTC has no armeabi-v7a library"; exit 1; }
-          grep -q '^lib/armeabi-v7a/.*quickjs' libs.txt || { echo "ERROR: QuickJS has no armeabi-v7a library"; exit 1; }
+          unzip -l "$APK" | awk '{print $4}' | grep '^lib/' | sort | tee libs.txt || true
+          # Fine if there are no native libraries at all (pure Java/Kotlin runs on 32-bit). If there are any,
+          # armeabi-v7a must be among them, otherwise a 32-bit phone could not load them.
+          if [ -s libs.txt ] && ! grep -q '^lib/armeabi-v7a/' libs.txt; then echo "ERROR: native libraries without armeabi-v7a"; exit 1; fi
+          if unzip -l "$APK" | grep -qi 'webrtc\|quickjs\|jingle'; then echo "ERROR: old WebRTC/QuickJS code is still packaged"; exit 1; fi
           sha256sum "$APK"
       - name: Unit tests
         continue-on-error: true
@@ -43,7 +45,7 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk Joyride-arm32.apk
           gh release create "arm32-build-${{ github.run_number }}" Joyride-arm32.apk libs.txt \
             --title "Joyride ARM32 build ${{ github.run_number }}" \
-            --notes "Debug APK with armeabi-v7a (32-bit) and arm64-v8a native libraries. See libs.txt for the exact libraries."
+            --notes "Debug APK, Gemini API key mode (no login). No native libraries, so it runs on 32-bit and 64-bit phones. libs.txt lists any native libraries (empty if none)."
       - name: Publish build log on failure
         if: failure()
         env:
