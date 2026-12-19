@@ -72,6 +72,19 @@ test('only a startup access refusal triggers the account screen', async () => {
   }
 });
 
+test('usage limits are named before and after session creation', async () => {
+  for (const [code, started, limited] of [
+    ['quota_exceeded', false, true], ['rate_limit_exceeded', true, true],
+    ['usage_limit_reached', true, true], ['invalid_access_token', false, false],
+  ]) {
+    const {client, receive} = setup();
+    client.answer({session,transport});
+    if (started) await receive(created);
+    await assert.rejects(receive({type:'error', error:{code}}),
+      e => (e.code === 'SKYDIVE_LIMIT') === limited);
+  }
+});
+
 test('errors after submission cannot imply that an instruction was never delivered', async () => {
   for (const active of [false, true]) {
     const {client, receive, accept} = setup();
