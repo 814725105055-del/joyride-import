@@ -7,7 +7,8 @@ import org.json.JSONObject
 
 /** The tools Gemini may call, and the instructions that tell it how to use them. */
 internal object LiveTools {
-    const val DEFAULT_MODEL = "gemini-3.8-live"
+    /** Tried in this order. The first two are the names the working SAJI Voice app uses. */
+    val DEFAULT_MODELS = listOf("gemini-4-live", "gemini-3.1-flash-live-preview", "gemini-3.8-live")
 
     val instruction = """
         You are Joy, a voice assistant that operates the user's Android phone for them.

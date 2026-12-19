@@ -94,10 +94,8 @@ class SkydiveForeground : android.app.Service() {
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
             check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
-            val model = keys.model()
-            gemini = GeminiLive(apiKey, model, LiveTools.instruction,
-                LiveTools.declarations(blocking = model.startsWith("gemini-3.8-live") && !model.contains("extended")),
-                listener).also { it.start() }
+            gemini = GeminiLive(apiKey, keys.models(), LiveTools.instruction,
+                LiveTools.declarations(blocking = false), listener).also { it.start() }
             main.postDelayed(deadline, handshake.toLong())
             main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) }, transport.getLong("skydiveCallMs"))
         } catch (_: Exception) { end("Could not start. Check app control and try again.") }

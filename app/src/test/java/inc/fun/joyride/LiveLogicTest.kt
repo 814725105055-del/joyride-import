@@ -56,6 +56,13 @@ class LiveLogicTest {
         assertEquals("Connection to Gemini ended.", LiveLogic.friendly(null))
     }
 
+    @Test fun badKeyOrQuotaStopsTheModelSearch() {
+        assertTrue(LiveLogic.fatal("HTTP/1.1 403 Forbidden"))
+        assertTrue(LiveLogic.fatal("API key not valid"))
+        assertFalse(LiveLogic.fatal("models/x is not found for API version v1beta"))
+        assertFalse(LiveLogic.fatal(null))
+    }
+
     @Test fun toolsAreDeclaredWithRequiredArguments() {
         val tools = LiveTools.declarations(blocking = true)
         val names = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }

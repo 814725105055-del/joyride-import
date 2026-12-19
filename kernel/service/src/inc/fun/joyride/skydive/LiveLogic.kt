@@ -38,6 +38,12 @@ internal object LiveLogic {
             .maxByOrNull { it.first.length }
     }
 
+    /** True when another model or setup cannot help: the key is wrong or the quota is gone. */
+    fun fatal(reason: String?): Boolean {
+        val r = reason.orEmpty().lowercase()
+        return r.contains("401") || r.contains("403") || r.contains("429") || r.contains("api key") || r.contains("quota")
+    }
+
     /** Short, user-facing reason for a closed or failed connection. Never includes the key. */
     fun friendly(reason: String?): String {
         val r = reason.orEmpty().lowercase()

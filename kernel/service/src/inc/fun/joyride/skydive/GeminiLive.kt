@@ -11,7 +11,7 @@ import java.util.concurrent.Executors
  */
 internal class GeminiLive(
     private val key: String,
-    private val model: String,
+    models: List<String>,
     private val instruction: String,
     private val functions: JSONArray,
     private val listener: Listener,
@@ -30,10 +30,17 @@ internal class GeminiLive(
         const val MAX_RECONNECTS = 3
     }
 
+    /** One way to open the session: a model name, and whether the optional extras (resumption, compression) are sent. */
+    private data class Attempt(val model: String, val extras: Boolean)
+
+    // Each model is tried with the extras first, then with the plain setup that is known to work everywhere.
+    private val attempts = models.flatMap { listOf(Attempt(it, true), Attempt(it, false)) }
+
     @Volatile private var socket: GeminiSocket? = null
     @Volatile private var closed = false
     @Volatile var ready = false
         private set
+    private var working: Attempt? = null
     private var handle: String? = null
     private var reconnects = 0
     private val sender = Executors.newSingleThreadExecutor { Thread(it, "Gemini-send") }
@@ -42,47 +49,55 @@ internal class GeminiLive(
 
     private fun loop() {
         var reason: String? = null
+        var next = 0
         while (!closed) {
+            val choice = working ?: attempts.getOrNull(next++) ?: break
             try {
                 val ws = GeminiSocket(URL, "x-goog-api-key", key)
                 socket = ws
-                ws.send(setup().toString())
-                while (!closed) handle(JSONObject(ws.read() ?: break))
+                ws.send(setup(choice).toString())
+                while (!closed) handle(JSONObject(ws.read() ?: break), choice)
                 reason = ws.closeReason?.takeIf { it.isNotEmpty() }
             } catch (e: Exception) {
                 reason = e.message ?: e.javaClass.simpleName
             }
             ready = false
             if (closed) return
-            // A resumable session survives Google's connection limit and short network drops.
-            if (handle != null && reconnects < MAX_RECONNECTS) {
-                reconnects++
-                try { Thread.sleep(800) } catch (_: InterruptedException) { return }
-                continue
+            if (working != null) {
+                // A resumable session survives Google's connection limit and short network drops.
+                if (handle != null && reconnects < MAX_RECONNECTS) {
+                    reconnects++
+                    try { Thread.sleep(800) } catch (_: InterruptedException) { return }
+                    continue
+                }
+                break
             }
-            break
+            // Never reached setupComplete: a wrong key or quota will not get better with another model.
+            if (LiveLogic.fatal(reason)) break
+            try { Thread.sleep(300) } catch (_: InterruptedException) { return }
         }
         if (!closed) listener.ended(LiveLogic.friendly(reason))
     }
 
-    private fun setup(): JSONObject {
-        val resumption = JSONObject().also { r -> handle?.let { r.put("handle", it) } }
-        return JSONObject().put("setup", JSONObject()
-            .put("model", "models/$model")
+    private fun setup(choice: Attempt): JSONObject {
+        val body = JSONObject()
+            .put("model", "models/${choice.model}")
             .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO")))
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instruction))))
             .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", functions)))
-            .put("inputAudioTranscription", JSONObject())
             .put("outputAudioTranscription", JSONObject())
-            .put("realtimeInputConfig", JSONObject()
-                .put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS")
+        if (choice.extras) {
+            body.put("realtimeInputConfig", JSONObject()
                 .put("automaticActivityDetection", JSONObject().put("silenceDurationMs", 700)))
-            .put("sessionResumption", resumption)
-            .put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject())))
+            body.put("sessionResumption", JSONObject().also { r -> handle?.let { r.put("handle", it) } })
+            body.put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
+        }
+        return JSONObject().put("setup", body)
     }
 
-    private fun handle(message: JSONObject) {
+    private fun handle(message: JSONObject, choice: Attempt) {
         if (message.has("setupComplete")) {
+            working = choice
             ready = true
             reconnects = 0
             listener.ready()
@@ -124,7 +139,7 @@ internal class GeminiLive(
 
     fun respond(id: String, name: String, result: String) = send(JSONObject().put("toolResponse",
         JSONObject().put("functionResponses", JSONArray().put(JSONObject()
-            .put("id", id).put("name", name).put("scheduling", "WHEN_IDLE")
+            .put("id", id).put("name", name)
             .put("response", JSONObject().put("result", result))))))
 
     fun close() {

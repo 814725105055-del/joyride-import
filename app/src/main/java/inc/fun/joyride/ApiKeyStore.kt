@@ -40,8 +40,9 @@ class ApiKeyStore(context: Context) {
         String(cipher.doFinal(data, 12, data.size - 12))
     }.getOrNull()
 
-    fun model(): String = store.getString("gemini_model", null)?.takeIf { it.isNotBlank() }
-        ?: inc.`fun`.joyride.skydive.LiveTools.DEFAULT_MODEL
+    /** Models to try. A model saved in settings ("gemini_model") replaces the built-in list. */
+    fun models(): List<String> = store.getString("gemini_model", null)?.takeIf { it.isNotBlank() }?.let { listOf(it.trim()) }
+        ?: inc.`fun`.joyride.skydive.LiveTools.DEFAULT_MODELS
 
     fun signOut() {
         store.edit().clear().apply()

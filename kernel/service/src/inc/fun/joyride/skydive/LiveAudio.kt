@@ -45,7 +45,7 @@ internal class LiveAudio(private val onChunk: (ByteArray, Int) -> Unit, private 
         try {
             val size = maxOf(6400, AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT))
             val chunk = ByteArray(1280) // 40 ms
-            for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)) {
+            for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.MIC)) {
                 if (closed) return
                 val candidate = AudioRecord(source, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
                 if (candidate.state != AudioRecord.STATE_INITIALIZED) { candidate.release(); continue }
