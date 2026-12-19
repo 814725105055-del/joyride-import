@@ -192,7 +192,7 @@ class SkydiveForeground : android.app.Service() {
         // Wait for the app to react, then send a fresh screenshot before answering so Gemini can verify.
         fun finish(ok: Boolean, what: String) {
             main.postDelayed({ sendFrame { sent ->
-                val shot = if (sent) "A new screenshot was sent; check it before you confirm."
+                val shot = if (sent) "A new screenshot was sent. Check it, then immediately call the next tool if the user's task is not finished, or briefly say it is done."
                            else "No new screenshot could be sent; wait a moment and look again."
                 reply(if (ok) "OK: $what. $shot" else "FAILED: $what. $shot")
             } }, 800)
@@ -239,7 +239,12 @@ class SkydiveForeground : android.app.Service() {
                     if (a.optInt("x", -1) !in 0..1000 || a.optInt("y", -1) !in 0..1000) return reply("FAILED: x and y must be 0 to 1000.")
                     val p = JSONObject().put("x", x).put("y", y)
                     if (name == "long_press") p.put("mouse_button", "right")
-                    gesture!!.apply("click", p, 1000, 1000) { ok -> main.post { finish(ok, "${if (name == "tap") "Tapped" else "Long-pressed"} at ($x, $y)") } }
+                    glide(x, y, onError = { reply("FAILED: Android could not run $name.") }) {
+                        if (target == null) return@glide reply(blocked())
+                        gesture?.apply("click", p, 1000, 1000) { ok ->
+                            main.post { finish(ok, "${if (name == "tap") "Tapped" else "Long-pressed"} at ($x, $y)") }
+                        }
+                    }
                 }
                 "swipe", "scroll" -> {
                     if (target == null) return reply(blocked())
@@ -249,7 +254,13 @@ class SkydiveForeground : android.app.Service() {
                     if (path == null || path.any { it !in 0..1000 }) return reply("FAILED: Invalid swipe or scroll arguments.")
                     val p = JSONObject().put("from_x", LiveLogic.clamp(path[0])).put("from_y", LiveLogic.clamp(path[1]))
                         .put("to_x", LiveLogic.clamp(path[2])).put("to_y", LiveLogic.clamp(path[3]))
-                    gesture!!.apply("drag", p, 1000, 1000) { ok -> main.post { finish(ok, if (name == "scroll") "Scrolled ${a.optString("direction")}" else "Swiped") } }
+                    glide(LiveLogic.clamp(path[0]), LiveLogic.clamp(path[1]),
+                        onError = { reply("FAILED: Android could not run $name.") }) {
+                        if (target == null) return@glide reply(blocked())
+                        gesture?.apply("drag", p, 1000, 1000) { ok ->
+                            main.post { finish(ok, if (name == "scroll") "Scrolled ${a.optString("direction")}" else "Swiped") }
+                        }
+                    }
                 }
                 "wait" -> {
                     val seconds = a.optInt("seconds", 1).coerceIn(1, 10)
@@ -261,6 +272,19 @@ class SkydiveForeground : android.app.Service() {
             Log.w("Joyride", "Tool $name failed: ${e.javaClass.simpleName}")
             reply("FAILED: Android could not run $name.")
         }
+    }
+
+    /** Move the visible pointer to the spot first, so the user can see where Joy is about to act. */
+    private fun glide(x: Int, y: Int, onError: () -> Unit, then: () -> Unit) {
+        controls?.point(x * screen.width() / 1000f, y * screen.height() / 1000f, false, 350)
+        main.postDelayed({
+            if (active === this) {
+                try { observe(); then() } catch (e: Exception) {
+                    Log.w("Joyride", "Action failed: ${e.javaClass.simpleName}")
+                    onError()
+                }
+            }
+        }, 500)
     }
 
     private fun blocked() = "FAILED: No controllable window. The screen may be locked, a password field or Android permission dialog is showing, or Joyride is in front. Ask the user to handle it or open an app."

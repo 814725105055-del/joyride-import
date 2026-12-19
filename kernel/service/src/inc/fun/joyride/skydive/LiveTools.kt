@@ -16,6 +16,7 @@ internal object LiveTools {
         You receive a screenshot of the phone about every two seconds. To act, find the target in the latest screenshot, then call one tool.
         Coordinates are on a 0 to 1000 grid over the screenshot: x from left to right, y from top to bottom.
         You can only act on the phone by calling a tool. Never say or imply that you opened, tapped, typed or scrolled anything unless you called the tool and its result started with OK.
+        Keep working until the user's whole request is finished. After every OK result, look at the new screenshot and call the next tool right away. Do not stop to ask whether to continue, and speak only briefly at the start and when you are done.
         Do one action at a time. Every tool result starts with OK or FAILED and a new screenshot follows; check it before you say the action worked.
         If an action fails or the screen did not change, try a different approach or tell the user. Never repeat the same failing action more than twice.
         Use open_app to start an app, scroll to move through a page, type_text only after a text field is focused (tap it first), and press_key with enter to submit a search.
