@@ -44,6 +44,8 @@ function serviceError(event, beforeCreation) {
   if (beforeCreation && categories.includes('platform')) error.code = 'SKYDIVE_PLATFORM';
   else if (beforeCreation && /\b(entitlement|forbidden|not entitled|access denied|permission denied|no access|not have access|(?:don|doesn) t have access|skydive access required|skydive (is )?not enabled)\b/.test(terms.join(' ')))
     error.code = 'SKYDIVE_ACCESS';
+  // Usage limits can end a session at any point. Name them so the user knows to wait.
+  else if (categories.includes('quota') || categories.includes('limit')) error.code = 'SKYDIVE_LIMIT';
   return error;
 }
 

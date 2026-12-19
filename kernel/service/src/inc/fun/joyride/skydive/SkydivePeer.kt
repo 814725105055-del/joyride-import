@@ -65,6 +65,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
             SkydiveCalls.Outcome.FINISHED -> finish(null)
             SkydiveCalls.Outcome.FAILED -> finish("Session declined or interrupted")
             SkydiveCalls.Outcome.ACCESS_DENIED -> finish("Skydive access denied", denied = true)
+            SkydiveCalls.Outcome.LIMITED -> finish("Skydive usage limit reached")
         }
     }, owner::dispatch)
     private fun finish(reason: String?, denied: Boolean = false) {
