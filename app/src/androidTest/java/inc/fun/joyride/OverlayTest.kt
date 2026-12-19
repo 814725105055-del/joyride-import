@@ -82,6 +82,7 @@ class OverlayTest {
                         e.recycle()
                     }
                     val params = bar.layoutParams as WindowManager.LayoutParams
+                    if (android.os.Build.VERSION.SDK_INT >= 34) assertFalse(params.canPlayMoveAnimation())
                     val initialY = params.y
                     touch(MotionEvent.ACTION_DOWN, 32f, 32f)
                     touch(MotionEvent.ACTION_MOVE, 32f, 162f)

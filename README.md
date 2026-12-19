@@ -29,7 +29,7 @@ To add a home screen widget, open the **•••** menu and choose [**Add Widge
 
 During a session, Joyride shares your screen with OpenAI, plus microphone audio when the mic is on. The widget and Quick Settings start voice sessions. Sharing can continue between requests. Return to Joyride and tap **Stop** to end sharing. Sessions end automatically after 10 minutes.
 
-The draft caps video at 30 FPS while you or Joy are interacting and 10 FPS after two seconds of inactivity. Joy stops rocking while idle or when Android Battery Saver is on. Battery Saver caps video at 15 FPS and 800 kbps. Moderate thermal throttling caps video at 20 FPS and severe or higher at 15 FPS. The lowest cap applies. At critical heat or above, tap **End session** in the warning at the top of the screen to stop sharing.
+Joyride caps video at 30 FPS while you or Joy are interacting and 10 FPS after two seconds of inactivity. Joy stops rocking while idle or when Android Battery Saver is on. Battery Saver caps video at 15 FPS and 800 kbps. Moderate thermal throttling caps video at 20 FPS and severe or higher at 15 FPS. The lowest cap applies. At critical heat or above, tap **End session** in the warning at the top of the screen to stop sharing.
 
 ## Develop
 

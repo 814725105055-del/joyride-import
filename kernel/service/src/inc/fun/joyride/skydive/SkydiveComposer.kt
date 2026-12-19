@@ -34,6 +34,8 @@ internal class SkydiveComposer(
         gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         setFitInsetsTypes(insetTypes)
         setFitInsetsIgnoringVisibility(true)
+        // The window changes both size and position. Sliding it clips the field mid-transition.
+        if (android.os.Build.VERSION.SDK_INT >= 34) setCanPlayMoveAnimation(false)
         softInputMode = Window.SOFT_INPUT_ADJUST_NOTHING
     }
     private fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
