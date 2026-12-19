@@ -38,9 +38,9 @@ internal class GeminiLive(
     private var reconnects = 0
     private val sender = Executors.newSingleThreadExecutor { Thread(it, "Gemini-send") }
 
-    fun start() { Thread(::run, "Gemini-read").start() }
+    fun start() { Thread({ loop() }, "Gemini-read").start() }
 
-    private fun run() {
+    private fun loop() {
         var reason: String? = null
         while (!closed) {
             try {
@@ -48,7 +48,7 @@ internal class GeminiLive(
                 socket = ws
                 ws.send(setup().toString())
                 while (!closed) handle(JSONObject(ws.read() ?: break))
-                reason = ws.closeReason.ifEmpty { null }
+                reason = ws.closeReason?.takeIf { it.isNotEmpty() }
             } catch (e: Exception) {
                 reason = e.message ?: e.javaClass.simpleName
             }

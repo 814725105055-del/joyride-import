@@ -162,6 +162,8 @@ class SkydiveForeground : android.app.Service() {
             main.post {
                 capturing = false
                 if (active !== this) return@post done(false)
+                // The screen may have changed (lock, password field, permission dialog) while the picture was taken.
+                observe()
                 if (jpeg != null && target != null) {
                     gemini?.sendImage(jpeg)
                     frameAt = SystemClock.elapsedRealtime()
@@ -178,9 +180,10 @@ class SkydiveForeground : android.app.Service() {
         if (++actions > 200) return reply("FAILED: Action limit for one session reached. Tell the user.")
         // Wait for the app to react, then send a fresh screenshot before answering so Gemini can verify.
         fun finish(ok: Boolean, what: String) {
-            main.postDelayed({ sendFrame {
-                reply(if (ok) "OK: $what. A new screenshot was sent; check it before you confirm."
-                      else "FAILED: $what. A new screenshot was sent.")
+            main.postDelayed({ sendFrame { sent ->
+                val shot = if (sent) "A new screenshot was sent; check it before you confirm."
+                           else "No new screenshot could be sent; wait a moment and look again."
+                reply(if (ok) "OK: $what. $shot" else "FAILED: $what. $shot")
             } }, 800)
         }
         fun frameProblem(): String? {

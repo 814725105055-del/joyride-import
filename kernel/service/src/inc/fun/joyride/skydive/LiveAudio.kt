@@ -18,8 +18,8 @@ internal class LiveAudio(private val onChunk: (ByteArray, Int) -> Unit, private 
     @Volatile private var flush = false
 
     fun start() {
-        Thread(::record, "Joy-mic").start()
-        Thread(::play, "Joy-speaker").start()
+        Thread({ record() }, "Joy-mic").start()
+        Thread({ play() }, "Joy-speaker").start()
     }
 
     fun enqueue(pcm: ByteArray) {

@@ -48,8 +48,23 @@ jobs:
             --notes "Debug APK, Gemini API key mode (no login). No native libraries, so it runs on 32-bit and 64-bit phones. libs.txt lists any native libraries (empty if none)."
       - name: Publish build log on failure
         if: failure()
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          { echo '```'; tail -n 200 build.log 2>/dev/null; echo '```'; cat libs.txt 2>/dev/null; } > failure.md
-          gh release create "arm32-failure-${{ github.run_number }}" --prerelease --title "FAILED build ${{ github.run_number }}" --notes-file failure.md
+          # Public prerelease with the full log attached, so the compile errors can be read without signing in.
+          {
+            echo "Commit ${GITHUB_SHA}. Full log is attached as build.log."
+            echo
+            echo "Errors (first 150 matching lines, each cut to 300 characters):"
+            echo '```'
+            grep -hE '^e: |error:|\.java:[0-9]+: error|What went wrong|Execution failed|FAILED|Could not' build.log test.log 2>/dev/null | cut -c1-300 | head -n 150
+            echo '```'
+          } > failure.md
+          head -c 100000 failure.md > failure-short.md
+          cp build.log full-build.log 2>/dev/null || echo "no build.log" > full-build.log
+          cat failure-short.md >> "$GITHUB_STEP_SUMMARY"
+          gh release create "arm32-failure-${{ github.run_number }}" full-build.log \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "FAILED build ${{ github.run_number }}" --notes-file failure-short.md
