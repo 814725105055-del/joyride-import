@@ -43,6 +43,7 @@ internal class SkydiveComposer(
     private var expanded = false
     private var waiting = false
     private var liveMic = voice
+    private var imeRequested = false
     private var imeSeen = false
     private var reserved = 0
     private var offset: Point? = null
@@ -189,22 +190,33 @@ internal class SkydiveComposer(
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (expanded && hasWindowFocus) field.post {
-            if (expanded && field.hasWindowFocus()) windowInsetsController?.show(WindowInsets.Type.ime())
+        if (!hasWindowFocus) {
+            imeRequested = false
+            imeSeen = false
+            if (!expanded) resumeApp()
+        } else if (expanded) field.post {
+            if (expanded && field.hasWindowFocus()) {
+                imeRequested = true
+                windowInsetsController?.show(WindowInsets.Type.ime())
+                requestApplyInsets()
+            }
         }
-        if (!expanded && !hasWindowFocus) resumeApp()
     }
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
-        val visible = insets.isVisible(WindowInsets.Type.ime())
-        if (expanded && imeSeen && !visible) post { if (!imeSeen) collapse() }
-        imeSeen = expanded && visible
+        // Ignore the previous editor's keyboard hiding during the focus transfer.
+        if (imeRequested && hasWindowFocus()) {
+            val visible = insets.isVisible(WindowInsets.Type.ime())
+            if (imeSeen && !visible) post { if (imeRequested && !imeSeen) collapse() }
+            imeSeen = visible
+        }
         return super.onApplyWindowInsets(insets)
     }
 
     private fun collapse() {
         if (!expanded) return
         expanded = false
+        imeRequested = false
         imeSeen = false
         findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(back)
         windowInsetsController?.hide(WindowInsets.Type.ime())

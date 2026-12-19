@@ -76,6 +76,7 @@ class OverlayTest {
                 awaitFocus(false)
                 driver.runOnMainSync {
                     assertTrue(bar.width < 100 * bar.resources.displayMetrics.density)
+                    assertProtectsTouches(bar)
                     fun touch(action: Int, x: Float, y: Float) {
                         val e = MotionEvent.obtain(0, 0, action, x, y, 0)
                         bar.dispatchTouchEvent(e)
@@ -94,6 +95,12 @@ class OverlayTest {
                     touch(MotionEvent.ACTION_UP, 32f, 32f)
                     assertTrue(params.y >= 220)
                     assertTrue(editing)
+                    // The underlying app's keyboard may disappear before we receive focus.
+                    assertFalse(bar.hasWindowFocus())
+                    for (visible in listOf(true, false)) {
+                        bar.onApplyWindowInsets(WindowInsets.Builder()
+                            .setVisible(WindowInsets.Type.ime(), visible).build())
+                    }
                 }
                 awaitFocus(true)
                 awaitKeyboard()
@@ -146,6 +153,35 @@ class OverlayTest {
                 }
                 awaitFocus(false)
             } finally { driver.runOnMainSync { bar.close() } }
+        }
+    }
+
+    private fun assertProtectsTouches(view: View) {
+        val at = IntArray(2)
+        view.getLocationOnScreen(at)
+        val x = at[0].toFloat()
+        val y = at[1].toFloat()
+        assertTrue(view.coversTouch(x, y))
+        assertTrue(view.coversTouch(x + view.width - 1, y + view.height - 1))
+        assertFalse(view.coversTouch(x + view.width, y))
+        assertFalse(view.coversTouch(x, y + view.height))
+    }
+
+    @Test fun warningOnlyBlocksAutomatedTouchesInItsVisibleBounds() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var warning: View
+            val laidOut = CountDownLatch(1)
+            scenario.onActivity { activity ->
+                warning = thermalWarning(activity) { fail("Unexpected tap") }
+                warning.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> laidOut.countDown() }
+                activity.addContentView(warning, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            }
+            assertTrue(laidOut.await(5, TimeUnit.SECONDS))
+            scenario.onActivity {
+                assertProtectsTouches(warning)
+                warning.visibility = View.INVISIBLE
+                assertFalse(warning.coversTouch(0f, 0f))
+            }
         }
     }
 

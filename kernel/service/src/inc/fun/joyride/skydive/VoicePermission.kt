@@ -34,8 +34,11 @@ class VoicePermission : Activity() {
         finish()
     }
 
-    override fun onDestroy() {
-        if (isFinishing) SkydiveForeground.active?.voicePermission(token, false)
-        super.onDestroy()
+    override fun onStop() {
+        super.onStop()
+        // The permission dialog pauses us. Leaving it for another app stops us.
+        if (isChangingConfigurations) return
+        SkydiveForeground.active?.voicePermission(token, false)
+        if (!isFinishing) finish()
     }
 }

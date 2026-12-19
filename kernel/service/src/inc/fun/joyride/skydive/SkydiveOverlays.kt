@@ -76,15 +76,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     }
 
     // Injected gestures land on the topmost touchable window, even if it has no focus.
-    fun covers(x: Float, y: Float): Boolean {
-        fun hit(view: View?): Boolean {
-            if (view == null || !view.isShown) return false
-            val at = IntArray(2)
-            view.getLocationOnScreen(at)
-            return x >= at[0] && y >= at[1] && x < at[0] + view.width && y < at[1] + view.height
-        }
-        return hit(composer) || hit(warning)
-    }
+    fun covers(x: Float, y: Float) = composer.coversTouch(x, y) || warning.coversTouch(x, y)
 
     fun dismissGreeting() = pointer.dismissGreeting()
 
@@ -157,6 +149,13 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         targetChanged(false)
         if (layer.parent != null) wm.removeViewImmediate(layer)
     }
+}
+
+internal fun View?.coversTouch(x: Float, y: Float): Boolean {
+    if (this == null || !isShown) return false
+    val at = IntArray(2)
+    getLocationOnScreen(at)
+    return x >= at[0] && y >= at[1] && x < at[0] + width && y < at[1] + height
 }
 
 internal fun thermalWarning(context: Context, end: () -> Unit) =
