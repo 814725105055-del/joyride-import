@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.25
+
+- Switch ChatGPT accounts or workspaces from the **•••** menu. Joyride now sends
+  the selected workspace ID when starting a Skydive session, if available.
 
 - Show an English Galaxy walkthrough only in the existing help video area after returning
   from Accessibility with the service off. Keep Joy and the app icons on the introduction

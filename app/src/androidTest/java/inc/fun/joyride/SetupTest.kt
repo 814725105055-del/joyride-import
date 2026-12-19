@@ -220,8 +220,8 @@ class SetupTest {
                 assertTrue(context.getString(R.string.switch_account) in texts)
                 assertTrue("Join our Discord" in texts)
                 assertFalse("Back to home" in texts)
-                assertTrue(home.descendants().none { it is Button && it.text == "Start" && it.parent is View &&
-                    (it.parent as View).visibility == View.VISIBLE })
+                val starts = setOf("Start", context.getString(R.string.type_request))
+                assertTrue(activity.controls().none { it is Button && it.text.toString() in starts })
             }
             checkHome()
             scenario.recreate()
@@ -308,7 +308,8 @@ class SetupTest {
                     val list = WindowInspector.getGlobalWindowViews().asSequence()
                         .flatMap { it.descendants() }.filterIsInstance<ListView>().single { it.isShown }
                     val labels = (0 until list.count).map { (list.getItemAtPosition(it) as MenuItem).title }
-                    assertEquals(listOf("Add Widget to Home", "Add to Quick Settings", "Replay setup", "Sign out"), labels)
+                    assertEquals(listOf("Add Widget to Home", "Add to Quick Settings", "Replay setup",
+                        "Switch account or workspace", "Sign out"), labels)
                     val anchor = a.controls().single { it.contentDescription == "More options" }
                     val buttonPosition = IntArray(2).also(anchor::getLocationOnScreen)
                     val menuPosition = IntArray(2).also(list::getLocationOnScreen)

@@ -373,6 +373,7 @@ internal class SetupView(
 /** Reuse the setup artwork and controls, with a small lock attached to Joy. */
 private class SkydiveAccessView(context: Context, switch: () -> Unit) :
     LinearLayout(context) {
+    private val title = context.title("")
     private val detail = context.label("").apply {
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
         setLinkTextColor(0xff67b3ff.toInt())
@@ -386,7 +387,7 @@ private class SkydiveAccessView(context: Context, switch: () -> Unit) :
         setPadding(context.dp(30), 0, context.dp(30), 0)
         val side = context.dp(204)
         addView(AccessArt(context), side, side)
-        addView(context.title(context.getString(R.string.skydive_access_title)), MATCH_PARENT, WRAP_CONTENT)
+        addView(title, MATCH_PARENT, WRAP_CONTENT)
         addView(detail, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
         addView(action, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
             topMargin = context.dp(24)
@@ -395,6 +396,7 @@ private class SkydiveAccessView(context: Context, switch: () -> Unit) :
     }
 
     fun show(signing: Boolean, finishing: Boolean, canResume: Boolean, error: String?) {
+        title.setText(if (signing) R.string.switch_account else R.string.skydive_access_title)
         detail.text = when {
             signing && !finishing -> "Finish sign-in in your browser, then return here."
             signing || !error.isNullOrEmpty() -> error
@@ -545,7 +547,7 @@ internal class HomeView(context: Context, start: () -> Unit, type: () -> Unit, o
         status.offsetTopAndBottom(control.bottom + typedHeight + context.dp(16) - status.top)
     }
 
-    fun showAccessDenied(signing: Boolean, finishing: Boolean, canResume: Boolean, error: String?, switch: () -> Unit) {
+    fun showAccount(signing: Boolean, finishing: Boolean, canResume: Boolean, error: String?, switch: () -> Unit) {
         control.visibility = GONE
         typed.visibility = GONE
         status.visibility = GONE

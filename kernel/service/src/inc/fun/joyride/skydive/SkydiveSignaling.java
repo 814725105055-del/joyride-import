@@ -1,5 +1,6 @@
 package inc.fun.joyride.skydive;
 
+import inc.fun.joyride.ChatCredentials;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -22,7 +23,14 @@ final class SkydiveSignaling implements AutoCloseable {
     }
     // TODO: Switch to ANDROID before release, once Android offers are supported.
     private static final Platform PROTOTYPE_PLATFORM = Platform.MACOS_EVALUATION;
-    interface Login { String current(int remainingMs) throws Exception; }
+    interface Login { ChatCredentials current(int remainingMs) throws Exception; }
+
+    static void authorize(HttpsURLConnection request, ChatCredentials credentials) throws IOException {
+        if (credentials.getToken().isBlank()) throw new IOException("Sign-in required");
+        request.setRequestProperty("Authorization", "Bearer " + credentials.getToken());
+        if (credentials.getAccountId() != null)
+            request.setRequestProperty("ChatGPT-Account-Id", credentials.getAccountId());
+    }
     static final class Status extends IOException {
         final int code;
         final String category;
@@ -131,8 +139,7 @@ final class SkydiveSignaling implements AutoCloseable {
     public Answer answer(String sdp, boolean ink) throws Exception {
         long deadline = clock.getAsLong() + budget;
         byte[] body = offer(sdp, PROTOTYPE_PLATFORM, ink).toString().getBytes(StandardCharsets.UTF_8);
-        String credential = login.current(remaining(deadline));
-        if (credential.isBlank()) throw new IOException("Sign-in required");
+        ChatCredentials credential = login.current(remaining(deadline));
         HttpsURLConnection request = (HttpsURLConnection) new URL("https://chatgpt.com/realtime/sd").openConnection();
         pending = request;
         try {
@@ -145,7 +152,7 @@ final class SkydiveSignaling implements AutoCloseable {
             request.setFixedLengthStreamingMode(body.length);
             request.setRequestProperty("User-Agent", "Joyride-Android/1");
             request.setRequestProperty("Content-Type", "application/json");
-            request.setRequestProperty("Authorization", "Bearer " + credential);
+            authorize(request, credential);
             remaining(deadline);
             try (var out = request.getOutputStream()) {
                 remaining(deadline);

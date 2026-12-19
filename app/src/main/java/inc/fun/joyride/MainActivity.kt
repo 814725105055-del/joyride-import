@@ -222,10 +222,11 @@ class MainActivity : ComponentActivity() {
                     "Enable app access", canSkip = true)
             }
             is HomeView -> {
-                if (accessDenied && !live) {
-                    if (!awaitingLogin || signing || signInError != null) {
-                        return view.showAccessDenied(signing, finishingLogin, browserUrl != null, signInError, ::signIn)
+                if ((accessDenied || awaitingLogin) && !live) {
+                    if (signing || (accessDenied && (!awaitingLogin || signInError != null))) {
+                        return view.showAccount(signing, finishingLogin, browserUrl != null, signInError, ::signIn)
                     }
+                    message = signInError.orEmpty()
                     awaitingLogin = false
                     accessDenied = false
                 }
@@ -276,7 +277,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun signIn() {
-        val switching = page == Page.HOME && accessDenied
+        val switching = page == Page.HOME
         if (!switching && login.signedIn) return show(Page.ACCESS)
         awaitingLogin = true
         if (signing) {
@@ -430,6 +431,10 @@ class MainActivity : ComponentActivity() {
                 true
             }
         }
+        if (!accessDenied) options.menu.add(R.string.switch_account).setOnMenuItemClickListener {
+            signIn()
+            true
+        }
         options.menu.add(R.string.sign_out).setOnMenuItemClickListener {
             accessDenied = false
             awaitingLogin = false
@@ -444,8 +449,10 @@ class MainActivity : ComponentActivity() {
         options.show()
     }
 
+    private val canStartSession get() = page == Page.HOME && !accessDenied && !signing && !live && !pendingStart
+
     private fun composeTask() {
-        if (page != Page.HOME || accessDenied || live || pendingStart || dialog?.isShowing == true) return
+        if (!canStartSession || dialog?.isShowing == true) return
         val input = EditText(this).apply {
             hint = getString(R.string.task_hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
@@ -493,7 +500,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startSession(task: String) {
-        if (page != Page.HOME || accessDenied || live || pendingStart) return
+        if (!canStartSession) return
         offerWidget = false
         message = ""
         if (!login.signedIn) return show(Page.SIGN_IN)
@@ -558,7 +565,7 @@ class MainActivity : ComponentActivity() {
         refresh()
         if (widgetStart) {
             widgetStart = false
-            if (page == Page.HOME && !live && !pendingStart) {
+            if (canStartSession) {
                 dialog?.dismiss()
                 startSession("")
             }

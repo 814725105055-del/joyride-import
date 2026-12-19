@@ -44,15 +44,20 @@ class ChatLoginTest {
         assertTrue(response.endsWith(context.getString(R.string.login_cancelled)))
     }
 
+    @Test fun switchingRequestsAccountSelectionWithoutSkippingTheCallbackCheck() {
+        val response = callback(autoReturn = true, switching = true)
+        assertTrue(response.startsWith("HTTP/1.1 302 Found"))
+    }
+
     private class StopBeforeExchange : Exception()
 
-    private fun callback(autoReturn: Boolean, denied: Boolean = false) = runBlocking {
-        val state = CompletableDeferred<String>()
+    private fun callback(autoReturn: Boolean, denied: Boolean = false, switching: Boolean = false) = runBlocking {
+        val browser = CompletableDeferred<android.net.Uri>()
         val resume = CompletableDeferred<Unit>()
         val result = async(Dispatchers.IO) {
             runCatching {
-                ChatLogin(context).login(openBrowser = { uri, _ ->
-                    state.complete(requireNotNull(uri.getQueryParameter("state")))
+                ChatLogin(context).login(switching = switching, openBrowser = { uri, _ ->
+                    browser.complete(uri)
                     autoReturn
                 }, awaitReturn = {
                     resume.await()
@@ -61,7 +66,8 @@ class ChatLoginTest {
             }.exceptionOrNull()
         }
         try {
-            val expected = withTimeout(5000) { state.await() }
+            val url = withTimeout(5000) { browser.await() }
+            val expected = requireNotNull(url.getQueryParameter("state"))
             // A stray request must not close the listener or trigger a redirect.
             assertEquals("", request("wrong-state", "code=ignored"))
             val query = if (denied) "error=access_denied&code=sample" else "code=sample"
@@ -73,6 +79,7 @@ class ChatLoginTest {
             resume.complete(Unit)
             val failure = withTimeout(5000) { result.await() }
             assertTrue(if (denied) failure is ChatLogin.Denied else failure is StopBeforeExchange)
+            assertEquals(if (switching) "select_account" else null, url.getQueryParameter("prompt"))
             response
         } finally {
             resume.complete(Unit)

@@ -61,7 +61,13 @@ class ChatLogin(context: Context) {
             "id_token_add_organizations" to "true", "codex_cli_simplified_flow" to "true",
             "originator" to "skydroid")
         val url = Uri.parse("$issuer/oauth/authorize").buildUpon()
-        if (switching) url.appendQueryParameter("prompt", "select_account")
+        if (switching) {
+            url.appendQueryParameter("prompt", "select_account")
+            // Let the browser offer another workspace even with the same email.
+            runCatching { ChatCredentials.stored(readSession()).accountId }.getOrNull()?.let {
+                url.appendQueryParameter("current_workspace_id", it)
+            }
+        }
         query.forEach { (k,v) -> url.appendQueryParameter(k,v) }
         val code = receiveCode(url.build(), state, openBrowser)
         // Android can block DNS for the whole time the browser is in front.
@@ -125,17 +131,22 @@ class ChatLogin(context: Context) {
     class Denied : Exception()
     class ExchangeFailed(val status: Int) : Exception()
 
-    fun access(refresh: Boolean): String {
+    private fun readSession(): JSONObject {
         val data = Base64.decode(store.getString("session", ""), Base64.NO_WRAP)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data.copyOf(12)))
-        val auth = JSONObject(String(cipher.doFinal(data, 12, data.size - 12)))
-        if (!refresh && auth.getLong("expires") > System.currentTimeMillis() + 60_000)
-            return auth.getString("access_token")
-        return exchange(mapOf("grant_type" to "refresh_token", "refresh_token" to auth.getString("refresh_token")))
+        return JSONObject(String(cipher.doFinal(data, 12, data.size - 12)))
     }
 
-    private fun exchange(fields: Map<String, String>): String {
+    internal fun access(refresh: Boolean): ChatCredentials {
+        val auth = readSession()
+        val credentials = ChatCredentials.stored(auth)
+        if (!refresh && auth.getLong("expires") > System.currentTimeMillis() + 60_000)
+            return credentials
+        return exchange(mapOf("grant_type" to "refresh_token", "refresh_token" to auth.getString("refresh_token")), credentials)
+    }
+
+    private fun exchange(fields: Map<String, String>, refreshing: ChatCredentials? = null): ChatCredentials {
         val request = URL("$issuer/oauth/token").openConnection() as HttpsURLConnection
         try {
             request.instanceFollowRedirects = false
@@ -149,8 +160,9 @@ class ChatLogin(context: Context) {
             val status = request.responseCode
             if (status != 200) throw ExchangeFailed(status)
             val result = request.inputStream.use { JSONObject(String(it.readNBytes(131072))) }
-            val access = result.getString("access_token")
-            val auth = JSONObject().put("access_token", access)
+            val access = ChatCredentials.exchanged(result, refreshing)
+            val auth = JSONObject().put("access_token", access.token)
+                .put("account_id", access.accountId)
                 .put("refresh_token", result.optString("refresh_token").ifEmpty { fields["refresh_token"] })
                 .put("expires", System.currentTimeMillis() + result.optLong("expires_in", 3600) * 1000)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
