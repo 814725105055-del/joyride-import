@@ -35,6 +35,8 @@ jobs:
           if [ -s libs.txt ] && ! grep -q '^lib/armeabi-v7a/' libs.txt; then echo "ERROR: native libraries without armeabi-v7a"; exit 1; fi
           if unzip -l "$APK" | grep -qi 'webrtc\|quickjs\|jingle'; then echo "ERROR: old WebRTC/QuickJS code is still packaged"; exit 1; fi
           sha256sum "$APK"
+          # GitHub refuses to upload an empty release asset, so write a readable report instead.
+          if [ -s libs.txt ]; then cp libs.txt libs-report.txt; else echo "No native libraries: pure Java/Kotlin APK, runs on 32-bit and 64-bit." > libs-report.txt; fi
       - name: Unit tests
         continue-on-error: true
         run: ./gradlew testDebugUnitTest --no-daemon 2>&1 | tee test.log
@@ -43,9 +45,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk Joyride-arm32.apk
-          gh release create "arm32-build-${{ github.run_number }}" Joyride-arm32.apk libs.txt \
+          gh release create "arm32-build-${{ github.run_number }}" Joyride-arm32.apk libs-report.txt \
             --title "Joyride ARM32 build ${{ github.run_number }}" \
-            --notes "Debug APK, Gemini API key mode (no login). No native libraries, so it runs on 32-bit and 64-bit phones. libs.txt lists any native libraries (empty if none)."
+            --notes "Debug APK, Gemini API key mode (no login). No native libraries, so it runs on 32-bit and 64-bit phones. libs-report.txt lists any native libraries."
       - name: Publish build log on failure
         if: failure()
         continue-on-error: true
