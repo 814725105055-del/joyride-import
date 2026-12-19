@@ -11,7 +11,8 @@ android {
         targetSdk = 37
         versionCode = 23
         versionName = "0.1.22"
-        ndk { abiFilters += "arm64-v8a" }
+        // 32-bit port: armeabi-v7a for 32-bit phones, arm64-v8a kept so the same APK still runs on 64-bit phones.
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets.named("main") {

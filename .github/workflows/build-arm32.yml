@@ -1,0 +1,53 @@
+name: Build ARM32 APK
+on:
+  push:
+    branches: [arm32-port]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: joyride-arm32-debug-keystore-v1
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+      - name: Verify 32-bit native libraries
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          echo "== native libraries in the APK =="
+          unzip -l "$APK" | awk '{print $4}' | grep '^lib/' | sort | tee libs.txt
+          grep -q '^lib/armeabi-v7a/.*webrtc\|^lib/armeabi-v7a/libjingle' libs.txt || { echo "ERROR: WebRTC has no armeabi-v7a library"; exit 1; }
+          grep -q '^lib/armeabi-v7a/.*quickjs' libs.txt || { echo "ERROR: QuickJS has no armeabi-v7a library"; exit 1; }
+          sha256sum "$APK"
+      - name: Unit tests
+        continue-on-error: true
+        run: ./gradlew testDebugUnitTest --no-daemon 2>&1 | tee test.log
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Joyride-arm32.apk
+          gh release create "arm32-build-${{ github.run_number }}" Joyride-arm32.apk libs.txt \
+            --title "Joyride ARM32 build ${{ github.run_number }}" \
+            --notes "Debug APK with armeabi-v7a (32-bit) and arm64-v8a native libraries. See libs.txt for the exact libraries."
+      - name: Publish build log on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo '```'; tail -n 200 build.log 2>/dev/null; echo '```'; cat libs.txt 2>/dev/null; } > failure.md
+          gh release create "arm32-failure-${{ github.run_number }}" --prerelease --title "FAILED build ${{ github.run_number }}" --notes-file failure.md

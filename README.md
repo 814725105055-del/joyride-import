@@ -6,7 +6,7 @@ An experimental port of OpenAI's Skydive to Android. **[Install Here](https://gi
 
 https://github.com/user-attachments/assets/b813320c-8d24-4f45-96f4-c1636f3f0c61
 
-[Install the latest APK](https://github.com/fundotinc/joyride/releases/latest) on an ARM64 phone running Android 13 or later.
+[Install the latest APK](https://github.com/fundotinc/joyride/releases/latest) on an ARM32 (armeabi-v7a) or ARM64 phone running Android 13 or later.
 
 ## How to use
 
