@@ -38,14 +38,15 @@ jobs:
           # GitHub refuses to upload an empty release asset, so write a readable report instead.
           if [ -s libs.txt ]; then cp libs.txt libs-report.txt; else echo "No native libraries: pure Java/Kotlin APK, runs on 32-bit and 64-bit." > libs-report.txt; fi
       - name: Unit tests
-        continue-on-error: true
-        run: ./gradlew testDebugUnitTest --no-daemon 2>&1 | tee test.log
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --no-daemon 2>&1 | tee test.log
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk Joyride-arm32.apk
-          gh release create "arm32-build-${{ github.run_number }}" Joyride-arm32.apk libs-report.txt \
+          gh release create "arm32-build-${{ github.run_number }}" Joyride-arm32.apk libs-report.txt test.log \
             --title "Joyride ARM32 build ${{ github.run_number }}" \
             --notes "Debug APK, Gemini API key mode (no login). No native libraries, so it runs on 32-bit and 64-bit phones. libs-report.txt lists any native libraries."
       - name: Publish build log on failure
@@ -66,7 +67,8 @@ jobs:
           } > failure.md
           head -c 100000 failure.md > failure-short.md
           cp build.log full-build.log 2>/dev/null || echo "no build.log" > full-build.log
+          cp test.log full-test.log 2>/dev/null || echo "no test.log" > full-test.log
           cat failure-short.md >> "$GITHUB_STEP_SUMMARY"
-          gh release create "arm32-failure-${{ github.run_number }}" full-build.log \
+          gh release create "arm32-failure-${{ github.run_number }}" full-build.log full-test.log \
             --target "$GITHUB_SHA" --prerelease \
             --title "FAILED build ${{ github.run_number }}" --notes-file failure-short.md
